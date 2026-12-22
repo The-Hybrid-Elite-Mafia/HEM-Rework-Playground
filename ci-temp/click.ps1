@@ -21,20 +21,21 @@ function Shot($n) { $b = [Windows.Forms.Screen]::PrimaryScreen.Bounds; $i = New-
 function Note($t) { Write-Host "::notice title=mp3::$t" }
 function Click($fx, $fy) { [W]::SetCursorPos([int]($o.x + $fx * $r.r), [int]($o.y + $fy * $r.b)) | Out-Null; Start-Sleep -Milliseconds 400; [W]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 200; [W]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 900 }
 function Launch($rate) {
-  @{ exportFolder = $out; exportName = "r$rate"; exportRate = "$rate"; exportBits = '0' } | ConvertTo-Json | Set-Content "$set\settings.json"
+  $script:dir = "$out\r$rate"; New-Item -ItemType Directory -Force $dir | Out-Null
+  @{ exportFolder = $dir; exportName = "r$rate"; exportRate = "$rate"; exportBits = '0' } | ConvertTo-Json | Set-Content "$set\settings.json"
   $script:p = Start-Process $exe -ArgumentList '--offline', '--tab', '3', '--stems', 'demo-stems' -PassThru
   Start-Sleep 10; $p.Refresh(); $h = $p.MainWindowHandle; $s = [Windows.Forms.Screen]::PrimaryScreen.WorkingArea
   [W]::MoveWindow($h, 0, 0, $s.Width, $s.Height, $true) | Out-Null; [W]::SetForegroundWindow($h) | Out-Null; Start-Sleep 3
   $script:r = New-Object W+R; [W]::GetClientRect($h, [ref]$script:r) | Out-Null; $script:o = New-Object W+P; [W]::ClientToScreen($h, [ref]$script:o) | Out-Null
 }
 function WaitFile($n) { $last = -1
-  for ($i = 0; $i -lt 45; $i++) { Start-Sleep 2; if (Test-Path "$out\$n") { $z = (Get-Item "$out\$n").Length; if ($z -gt 0 -and $z -eq $last) { Note "$n written, $z bytes"; return }; $last = $z } }
-  Note "$n MISSING" }
-foreach ($rate in 1, 0, 2) {
+  for ($i = 0; $i -lt 20; $i++) { Start-Sleep 2; if (Test-Path "$dir\$n") { $z = (Get-Item "$dir\$n").Length; if ($z -gt 0 -and $z -eq $last) { Note "$dir $n written, $z bytes"; return }; $last = $z } }
+  Note "$dir $n MISSING" }
+foreach ($rate in 0, 2) {
   Launch $rate
-  Click 0.75 0.8127; WaitFile "r$rate.wav"; Start-Sleep 2
-  Click 0.844 0.8127; WaitFile "r$rate.mp3"; Start-Sleep 1; Shot "done-$rate"
-  if ($rate -eq 2) { [Windows.Forms.SendKeys]::SendWait('^+e'); Start-Sleep 3; Shot 'dialog'; [Windows.Forms.SendKeys]::SendWait("$out\dialog.mp3"); Start-Sleep 1; [Windows.Forms.SendKeys]::SendWait('{ENTER}'); WaitFile 'dialog.mp3'; Shot 'done-dialog' }
+  Click 0.75 0.8127; WaitFile "Untitled Song - master.wav"; Start-Sleep 2
+  Click 0.844 0.8127; WaitFile "Untitled Song - master.mp3"; Start-Sleep 1; Shot "done-$rate"
+  if ($rate -eq 2) { [Windows.Forms.SendKeys]::SendWait('^+e'); Start-Sleep 3; Shot 'dialog'; [Windows.Forms.SendKeys]::SendWait("$dir\dialog.mp3"); Start-Sleep 1; [Windows.Forms.SendKeys]::SendWait('{ENTER}'); WaitFile 'dialog.mp3'; Shot 'done-dialog' }
   Stop-Process -Id $p.Id -Force; Start-Sleep 2
 }
-Note ("files: " + ((Get-ChildItem $out | ForEach-Object Name) -join ', '))
+Note ("files: " + ((Get-ChildItem $out -Recurse -File | ForEach-Object Name) -join ', '))
