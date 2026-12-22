@@ -59,7 +59,7 @@ public:
         entry isn't there or the tempo is outside 40 to 240 BPM. */
     bool setTempo (const std::string& id, double bpm);
     /** The file was measured again on request: a tempo set by hand gives way to the one found. When no tempo
-        was found the one set by hand stays, and the answer is false. */
+        was found the old one stays, measured or set by hand, and the answer is false. */
     bool replaceMeasured (const std::string& id, const AudioFacts& facts);
     /** Stores what was measured; a tempo set by hand stays. */
     bool setMeasured (const std::string& id, const AudioFacts& facts);

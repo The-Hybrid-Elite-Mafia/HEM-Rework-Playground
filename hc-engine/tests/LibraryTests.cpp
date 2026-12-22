@@ -175,7 +175,10 @@ public:
                                Loop { "boom-chick", 160.0, "x.......x.......", "....x.......x...", "................", 0.0, 0.12, true },
                                Loop { "boom-chick with 16th hats", 64.0, "x.......x.......", "....x.......x...", "xxxxxxxxxxxxxxxx", 0.0, 0.4, true },
                                Loop { "boom-chick with 16th hats", 76.0, "x.......x.......", "....x.......x...", "xxxxxxxxxxxxxxxx", 0.0, 0.4, true },
-                               Loop { "boom bap", 88.0, "x......xx.x.....", "....x.......x...", "x.x.x.x.x.x.x.x.", 0.0, 1.0, false } })
+                               Loop { "boom bap", 88.0, "x......xx.x.....", "....x.......x...", "x.x.x.x.x.x.x.x.", 0.0, 1.0, false },
+                               Loop { "boom bap with 16th hats", 83.0, "x.........x.....", "....x.......x...", "xxxxxxxxxxxxxxxx", 0.0, 1.0, false },
+                               Loop { "boom bap with 16th hats", 87.0, "x.........x.....", "....x.......x...", "xxxxxxxxxxxxxxxx", 0.0, 1.0, false },
+                               Loop { "boom bap with 16th hats", 91.0, "x..x......x.....", "....x.......x...", "xxxxxxxxxxxxxxxx", 0.0, 1.0, false } })
         {
             const auto f = library::measure (drumLoop (c.bpm, c.kicks, c.snares, c.hats, c.sub, c.snare, c.strum), 48000.0);
             expectWithinAbsoluteError (f.bpm, c.bpm, 0.6, Str (c.name) + " at " + Str (c.bpm, 0) + " read as " + Str (f.bpm, 1));
@@ -277,6 +280,8 @@ public:
                 expectEquals (third.find (idBeat)->facts.bpm, 172.0);
                 expect (third.replaceMeasured (idBeat, measured) && ! third.find (idBeat)->bpmByHand && third.find (idBeat)->measured);
                 expectEquals (third.find (idBeat)->facts.bpm, measured.bpm);
+                expect (! third.replaceMeasured (idBeat, {}) && ! third.find (idBeat)->bpmByHand);
+                expectEquals (third.find (idBeat)->facts.bpm, measured.bpm, "no tempo found: a measured one stays too");
                 again.find (idBeat)->facts = measured;
                 again.find (idBeat)->bpmByHand = false;
             }

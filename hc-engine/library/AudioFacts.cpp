@@ -62,6 +62,7 @@ struct Hits
     std::vector<float> snare;   // 250 Hz - 5 kHz energy jumps: snares and claps far above hats
     std::vector<float> kick;    // below 130 Hz: kicks and bass notes
     double lowHeld = 0.0;       // share of the song with a low note (under 75 Hz) sounding: long 808s ring, short kicks don't
+    std::vector<float> sharp;   // every onset, not blurred: tells the hits of a hat roll apart
 };
 
 struct BeatFit { double period = 0.0, phase = 0.0, strength = -1.0; };
@@ -91,6 +92,28 @@ double averageAt (const std::vector<float>& v, const BeatFit& f, double offset, 
     return s / jmax (1, k);
 }
 
+/** The share of slow beats holding five hits or more: 32nd or triplet hat rolls, faster than any 16th-note hats. */
+double rollShare (const std::vector<float>& v, const BeatFit& f)
+{
+    const int beats = (int) (((double) v.size() - f.phase) / f.period) - 2;
+    if (beats < 1) return 0.0;
+    std::vector<float> top;
+    for (int b = 0; b < beats; ++b)
+    {
+        const int c = (int) std::lround (f.phase + b * f.period);
+        float m = 0.0f;
+        for (int i = jmax (0, c - 3); i <= c + 3; ++i) m = jmax (m, v[(size_t) i]);
+        top.push_back (m);
+    }
+    std::nth_element (top.begin(), top.begin() + beats / 2, top.end());
+    const float floor = 0.25f * top[(size_t) (beats / 2)];
+    std::vector<int> hits ((size_t) beats, 0);
+    for (size_t i = 2; i + 2 < v.size(); ++i)
+        if (v[i] > floor && v[i] >= v[i - 1] && v[i] > v[i + 1] && v[i] >= v[i - 2] && v[i] >= v[i + 2])
+            if (const double b = std::floor (((double) i - f.phase) / f.period + 0.06); b >= 0.0 && b < beats) ++hits[(size_t) b];
+    return (double) std::count_if (hits.begin(), hits.end(), [] (int c) { return c >= 5; }) / beats;
+}
+
 /** Decides between a tempo and its double from where the drums fall. `slow` = the slower reading. */
 bool isDoubleTime (const Hits& h, double slow, double frameRate)
 {
@@ -111,24 +134,26 @@ bool isDoubleTime (const Hits& h, double slow, double frameRate)
     if (2.0 * slow > 200.0) return false;
     // the same hit on every half beat and nothing between: a plain pulse, take the comfortable speed
     if (half >= 0.97 && quarters < 0.05 && slow >= 85.0) return false;
-    // the backbeat sits between the slow beats: kick - snare - kick - snare runs at the double tempo
-    if (snare >= 0.72) return true;
+    const bool hats = quarters >= 0.3;
+    // the backbeat sits between the slow beats: kick - snare - kick - snare runs at the double tempo. At 82 and up it has
+    // to be clearer: a boom bap kick half-way between two beats leaks into the snare band and reads up to 0.75
+    if (snare >= (slow >= 82.0 ? 0.8 : 0.72)) return true;
     // the same, counted from the other side: the "beats" are the snares and every kick falls between them
     if (half >= 0.5 && jmin (kick[2], kick[6]) >= 2.0 * jmax (kick[0], kick[4])) return true;
     // boom-chick: no kick between the slow beats, but a soft snare or strum there, far above what hats do
-    const bool hats = quarters >= 0.3;
     if (kickHalf < 0.1 && snare >= (hats ? 0.2 : 0.34) && half >= (hats ? 0.5 : 0.7)) return true;
     // four on the floor: a kick on every half beat
     if (jmin (jmin (kick[0], kick[2]), jmin (kick[4], kick[6])) >= 0.6 * jmax (jmax (kick[0], kick[2]), jmax (kick[4], kick[6]))) return true;
     // nothing at the quarters: the "beats" of the double tempo were only 8th-note hats
     if (! hats) return false;
-    if (snare >= 0.45) return true;
     // busy at the quarters: 8th-note hats of the double tempo (trap), or 16th hats of the slow one. The hats sound the
-    // same, so the low end decides: trap holds long 808s and kicks off the beat. Above 82 it takes stronger proof,
-    // because boom bap lives there; above 92 the double would be faster than trap goes.
-    const double offBeat = jmax (kickHalf, kickQuarter);
-    if (slow < 82.0) return h.lowHeld >= 0.42 || offBeat >= 0.38;
-    return slow <= 92.0 && (h.lowHeld >= 0.47 || offBeat >= 0.55);
+    // same, so the rest decides: trap holds long 808s, rolls its hats and kicks off the beat.
+    if (slow < 82.0) return snare >= 0.45 || h.lowHeld >= 0.42 || jmax (kickHalf, kickQuarter) >= 0.38;
+    // Boom bap and R&B live from here up, and a kick half-way between two beats is normal there, so it proves nothing.
+    // Above 92 the double would be faster than trap goes.
+    if (slow > 92.8) return false;
+    return h.lowHeld >= 0.63 || rollShare (h.sharp, fit) >= 0.06 || (kickQuarter >= 0.45 && kickQuarter >= 1.5 * kickHalf)
+        || (h.lowHeld >= 0.5 && kickQuarter >= 0.5 && kickQuarter >= kickHalf);
 }
 } // namespace
 
@@ -289,7 +314,7 @@ AudioFacts measure (const AudioBuffer& audio, double sr, const std::atomic<bool>
         const float loud = sorted[(size_t) ((nf * 98) / 100)];
         lowHeld = (double) std::count_if (low.begin(), low.end(), [loud] (float v) { return v > 0.25f * loud; }) / nf;
     }
-    const Hits hits { blurred (onset), blurred (snareFlux), blurred (kickFlux), lowHeld };
+    const Hits hits { blurred (onset), blurred (snareFlux), blurred (kickFlux), lowHeld, onset };
     constexpr double kSlowest = 58.0, kFastest = 200.0;
     const int lagMax = (int) std::ceil (4.0 * 60.0 * frameRate / kSlowest) + 2;
     std::vector<float> ac ((size_t) lagMax + 1, 0.0f);

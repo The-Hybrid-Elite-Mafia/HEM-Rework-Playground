@@ -248,9 +248,12 @@ bool Library::replaceMeasured (const std::string& id, const AudioFacts& facts)
 {
     auto* e = find (id);
     if (e == nullptr) return false;
-    if (facts.bpm > 0.0) e->bpmByHand = false;
+    const double before = e->facts.bpm;
+    const bool found = facts.bpm > 0.0;
+    if (found) e->bpmByHand = false;
     setMeasured (id, facts);
-    return facts.bpm > 0.0;
+    if (! found) e->facts.bpm = before;
+    return found;
 }
 
 bool Library::setMeasured (const std::string& id, const AudioFacts& facts)
