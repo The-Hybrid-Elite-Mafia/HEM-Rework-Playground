@@ -73,6 +73,45 @@ AudioBuffer madeUpBeat (double bpm, int key, bool minor, double sr)
     return a;
 }
 
+/** A made-up drum loop, one bar of 16ths in three rows. `sub` = how long an 808 rings after each kick (in beats, 0 = none),
+    `strum` = a guitar chord on every snare. */
+AudioBuffer drumLoop (double bpm, const char* kicks, const char* snares, const char* hats, double sub, double snareLevel, bool strum)
+{
+    constexpr double sr = 48000.0, tau = 6.283185307179586;
+    AudioBuffer a (2, (int) (sr * 24.0));
+    a.clear();
+    band::Rng rng (9);
+    const double step = 15.0 / bpm * sr;
+    auto add = [&a] (double start, double seconds, auto wave)
+    {
+        const int st = (int) start, n = (int) (seconds * sr);
+        for (int i = 0; i < n && st + i < a.getNumSamples(); ++i)
+            for (int c = 0; c < 2; ++c) a.setSample (c, st + i, a.getSample (c, st + i) + (float) wave (i / sr));
+    };
+    std::vector<float> noise (48000);
+    for (auto& v : noise) v = (float) (rng.uniform() * 2.0 - 1.0);
+    auto hiss = [&noise] (double t) { return (double) noise[(size_t) (t * sr + 0.5) % noise.size()]; };
+    for (int s = 0; s * step < a.getNumSamples(); ++s)
+    {
+        const double at = s * step;
+        if (kicks[s % 16] == 'x')
+        {
+            add (at, 0.35, [&] (double t) { return 0.5 * std::sin (tau * (52.0 * t + 7.0 * (1.0 - std::exp (-t * 32.0)))) * std::exp (-t * 11.0); });
+            const double len = sub * 60.0 / bpm;
+            if (sub > 0.0) add (at, len, [&] (double t) { return 0.35 * std::sin (tau * 46.0 * t) * std::exp (-t * 1.4) * std::min (1.0, (len - t) * 60.0); });
+        }
+        if (snares[s % 16] == 'x')
+        {
+            add (at, 0.3, [&] (double t) { return snareLevel * (0.26 * hiss (t) + 0.12 * std::sin (tau * 190.0 * t)) * std::exp (-t * 22.0); });
+            if (strum)
+                for (double hz : { 220.0, 277.2, 329.6 })
+                    add (at, 0.4, [&] (double t) { return 0.05 * (std::sin (tau * hz * t) + 0.5 * std::sin (2.0 * tau * hz * t) + 0.3 * std::sin (3.0 * tau * hz * t)) * std::min (1.0, t * 300.0) * std::exp (-t * 4.0); });
+        }
+        if (hats[s % 16] == 'x') add (at, 0.1, [&] (double t) { return (s % 4 == 0 ? 0.06 : 0.045) * hiss (t) * std::exp (-t * 80.0); });
+    }
+    return a;
+}
+
 bool has (const std::string& hay, const char* needle) { return hay.find (needle) != std::string::npos; }
 } // namespace
 
@@ -124,6 +163,22 @@ public:
         {
             const auto f = library::measure (bandMix (c.g, c.key, c.minor, c.bpm, 5, 48000.0), 48000.0);
             expectWithinAbsoluteError (f.bpm, c.bpm, 0.5, Str (band::genreName (c.g)) + " at " + Str (c.bpm, 0) + " read as " + Str (f.bpm, 1));
+        }
+
+        beginTest ("fast trap, boom-chick country and slow beats with 16th hats are not read at half or double speed");
+        struct Loop { const char* name; double bpm; const char *kicks, *snares, *hats; double sub, snare; bool strum; };
+        for (const auto& c : { Loop { "trap", 140.0, "x.....x...x.....", "........x.......", "x.x.x.x.x.x.x.x.", 2.0, 1.0, false },
+                               Loop { "trap", 168.0, "x.....x...x.....", "........x.......", "x.x.x.x.x.x.x.x.", 2.0, 1.0, false },
+                               Loop { "trap", 175.0, "x.....x...x.....", "........x.......", "x.x.x.x.x.x.x.x.", 2.0, 1.0, false },
+                               Loop { "trap", 180.0, "x.....x...x.....", "........x.......", "x.x.x.x.x.x.x.x.", 2.0, 1.0, false },
+                               Loop { "boom-chick", 130.0, "x.......x.......", "....x.......x...", "................", 0.0, 0.12, true },
+                               Loop { "boom-chick", 160.0, "x.......x.......", "....x.......x...", "................", 0.0, 0.12, true },
+                               Loop { "boom-chick with 16th hats", 64.0, "x.......x.......", "....x.......x...", "xxxxxxxxxxxxxxxx", 0.0, 0.4, true },
+                               Loop { "boom-chick with 16th hats", 76.0, "x.......x.......", "....x.......x...", "xxxxxxxxxxxxxxxx", 0.0, 0.4, true },
+                               Loop { "boom bap", 88.0, "x......xx.x.....", "....x.......x...", "x.x.x.x.x.x.x.x.", 0.0, 1.0, false } })
+        {
+            const auto f = library::measure (drumLoop (c.bpm, c.kicks, c.snares, c.hats, c.sub, c.snare, c.strum), 48000.0);
+            expectWithinAbsoluteError (f.bpm, c.bpm, 0.6, Str (c.name) + " at " + Str (c.bpm, 0) + " read as " + Str (f.bpm, 1));
         }
 
         beginTest ("a typed tempo is understood, or refused when it can't be one");
@@ -218,8 +273,9 @@ public:
                 expect (third.setMeasured (idBeat, measured));
                 expectEquals (third.find (idBeat)->facts.bpm, 172.0);
                 expect (indexOf (third.query ("172", "", 8, true), idBeat) >= 0, "found by the tempo set by hand");
-                expect (third.clearTempo (idBeat) && ! third.find (idBeat)->measured);
-                expect (third.setMeasured (idBeat, measured) && third.find (idBeat)->measured);
+                expect (! third.replaceMeasured (idBeat, {}) && third.find (idBeat)->bpmByHand, "no tempo found: the one set by hand stays");
+                expectEquals (third.find (idBeat)->facts.bpm, 172.0);
+                expect (third.replaceMeasured (idBeat, measured) && ! third.find (idBeat)->bpmByHand && third.find (idBeat)->measured);
                 expectEquals (third.find (idBeat)->facts.bpm, measured.bpm);
                 again.find (idBeat)->facts = measured;
                 again.find (idBeat)->bpmByHand = false;

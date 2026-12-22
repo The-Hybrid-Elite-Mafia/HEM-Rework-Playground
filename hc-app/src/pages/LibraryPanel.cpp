@@ -116,7 +116,7 @@ int LibraryPanel::addFiles (const std::vector<fs::path>& files, const std::strin
     return added;
 }
 
-void LibraryPanel::measure (const std::string& id)
+void LibraryPanel::measure (const std::string& id, bool findTempo)
 {
     const auto* e = lib.find (id);
     if (e == nullptr) return;
@@ -124,7 +124,7 @@ void LibraryPanel::measure (const std::string& id)
     ++pendingMeasures;
     auto alivePtr = alive;
     auto stopPtr = stopping;
-    worker->add ([this, alivePtr, stopPtr, id, file]
+    worker->add ([this, alivePtr, stopPtr, id, file, findTempo]
     {
         if (! alivePtr->load()) return;
         std::string err;
@@ -137,14 +137,18 @@ void LibraryPanel::measure (const std::string& id)
             facts = pg::library::measure (b, data->getSourceRate(), stopPtr.get());
             ok = alivePtr->load();
         }
-        Worker::toUi ([this, alivePtr, id, facts, ok, err]
+        Worker::toUi ([this, alivePtr, id, facts, ok, err, findTempo]
         {
             if (! alivePtr->load()) return;
             --pendingMeasures;
             if (auto* entry = lib.find (id))
             {
-                if (ok) lib.setMeasured (id, facts);   // a tempo set by hand stays
-                else app.status ("LIBRARY: can't read " + entry->title + (err.empty() ? std::string() : " (" + err + ")"));
+                if (ok && findTempo)
+                    app.status (lib.replaceMeasured (id, facts) ? "LIBRARY: found " + num (facts.bpm, facts.bpm == std::floor (facts.bpm) ? 0 : 1) + " BPM for " + entry->title
+                                                                : "LIBRARY: no tempo found in " + entry->title + ". The old one is kept");
+                else if (ok) lib.setMeasured (id, facts);   // a tempo set by hand stays
+                else app.status ("LIBRARY: can't read " + entry->title + (err.empty() ? std::string() : " (" + err + ")")
+                                 + (findTempo ? ". The old tempo is kept" : ""));
                 dirty = true;
                 refresh();
             }
@@ -228,11 +232,13 @@ void LibraryPanel::askTempo (Ui& ui)
 
 void LibraryPanel::findTempoAgain()
 {
-    const auto id = currentId();
-    if (! lib.clearTempo (id)) return;
-    dirty = true;
-    measure (id);
-    refresh();
+    const auto* e = current();
+    if (e == nullptr) return;
+    const fs::path f = lib.fileOf (*e);
+    std::error_code ec;
+    if (! fs::exists (f, ec)) { app.status ("LIBRARY: the file is gone (" + pg::files::toText (f) + "). The old tempo is kept"); return; }
+    app.status ("LIBRARY: finding the tempo of " + e->title + "...");
+    measure (e->id, true);   // the old tempo stays until a new one is found
 }
 
 void LibraryPanel::addToSession()

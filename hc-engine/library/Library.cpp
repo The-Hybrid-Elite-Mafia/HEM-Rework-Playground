@@ -244,13 +244,13 @@ bool Library::setTempo (const std::string& id, double bpm)
     return true;
 }
 
-bool Library::clearTempo (const std::string& id)
+bool Library::replaceMeasured (const std::string& id, const AudioFacts& facts)
 {
     auto* e = find (id);
     if (e == nullptr) return false;
-    e->bpmByHand = false;
-    e->measured = false;
-    return true;
+    if (facts.bpm > 0.0) e->bpmByHand = false;
+    setMeasured (id, facts);
+    return facts.bpm > 0.0;
 }
 
 bool Library::setMeasured (const std::string& id, const AudioFacts& facts)

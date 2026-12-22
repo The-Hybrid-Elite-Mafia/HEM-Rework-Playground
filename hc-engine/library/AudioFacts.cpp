@@ -1,6 +1,7 @@
 #include "AudioFacts.hpp"
 #include "hem/pg/Fft.hpp"
 #include "Loudness.hpp"
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <complex>
@@ -60,6 +61,7 @@ struct Hits
     std::vector<float> all;     // every onset
     std::vector<float> snare;   // 250 Hz - 5 kHz energy jumps: snares and claps far above hats
     std::vector<float> kick;    // below 130 Hz: kicks and bass notes
+    double lowHeld = 0.0;       // share of the song with a low note (under 75 Hz) sounding: long 808s ring, short kicks don't
 };
 
 struct BeatFit { double period = 0.0, phase = 0.0, strength = -1.0; };
@@ -99,18 +101,34 @@ bool isDoubleTime (const Hits& h, double slow, double frameRate)
     const double half = averageAt (h.all, fit, 0.5) / on;                                                   // hits half-way between the slow beats
     const double quarters = jmax (averageAt (h.all, fit, 0.25), averageAt (h.all, fit, 0.75)) / on;         // and at the quarters
     const double snare = averageAt (h.snare, fit, 0.5) / jmax (1.0e-9, averageAt (h.snare, fit, 0.0));
+    // kicks at the eight quarter-beat places of two slow beats, against the busiest place
+    std::array<double, 8> kick {};
+    for (int i = 0; i < 8; ++i) kick[(size_t) i] = averageAt (h.kick, fit, 0.25 * i, 2);
+    const double top = jmax (1.0e-9, *std::max_element (kick.begin(), kick.end()));
+    const double kickHalf = jmax (kick[2], kick[6]) / top;
+    const double kickQuarter = jmax (jmax (kick[1], kick[3]), jmax (kick[5], kick[7])) / top;
 
+    if (2.0 * slow > 200.0) return false;
     // the same hit on every half beat and nothing between: a plain pulse, take the comfortable speed
     if (half >= 0.97 && quarters < 0.05 && slow >= 85.0) return false;
     // the backbeat sits between the slow beats: kick - snare - kick - snare runs at the double tempo
     if (snare >= 0.72) return true;
+    // the same, counted from the other side: the "beats" are the snares and every kick falls between them
+    if (half >= 0.5 && jmin (kick[2], kick[6]) >= 2.0 * jmax (kick[0], kick[4])) return true;
+    // boom-chick: no kick between the slow beats, but a soft snare or strum there, far above what hats do
+    const bool hats = quarters >= 0.3;
+    if (kickHalf < 0.1 && snare >= (hats ? 0.2 : 0.34) && half >= (hats ? 0.5 : 0.7)) return true;
     // four on the floor: a kick on every half beat
-    double lo = 1.0e30, hi = 1.0e-9;
-    for (double q : { 0.0, 0.5, 1.0, 1.5 }) { const double k = averageAt (h.kick, fit, q, 2); lo = jmin (lo, k); hi = jmax (hi, k); }
-    if (lo >= 0.6 * hi) return true;
-    // busy at the quarters: 8th-note hats of the double tempo (trap), or 16ths of the slow one.
-    // Nothing at the quarters: the "beats" of the double tempo were only 8th-note hats.
-    return quarters >= 0.3 && (slow < 82.0 || snare >= 0.45);
+    if (jmin (jmin (kick[0], kick[2]), jmin (kick[4], kick[6])) >= 0.6 * jmax (jmax (kick[0], kick[2]), jmax (kick[4], kick[6]))) return true;
+    // nothing at the quarters: the "beats" of the double tempo were only 8th-note hats
+    if (! hats) return false;
+    if (snare >= 0.45) return true;
+    // busy at the quarters: 8th-note hats of the double tempo (trap), or 16th hats of the slow one. The hats sound the
+    // same, so the low end decides: trap holds long 808s and kicks off the beat. Above 82 it takes stronger proof,
+    // because boom bap lives there; above 92 the double would be faster than trap goes.
+    const double offBeat = jmax (kickHalf, kickQuarter);
+    if (slow < 82.0) return h.lowHeld >= 0.42 || offBeat >= 0.38;
+    return slow <= 92.0 && (h.lowHeld >= 0.47 || offBeat >= 0.55);
 }
 } // namespace
 
@@ -156,17 +174,17 @@ AudioFacts measure (const AudioBuffer& audio, double sr, const std::atomic<bool>
     const int fluxTop = jmin (bins - 1, (int) (10000.0 * kFft / sr));
     std::vector<std::complex<float>> buf ((size_t) kFft);
     std::vector<float> prev ((size_t) bins, 0.0f), cur ((size_t) bins);
-    std::vector<float> flux, snareFlux, kickFlux, prevMag ((size_t) bins, 0.0f);
-    const int snareLo = (int) (250.0 * kFft / sr), snareHi = (int) (5000.0 * kFft / sr), kickHi = (int) (130.0 * kFft / sr);
+    std::vector<float> flux, snareFlux, kickFlux, low, prevMag ((size_t) bins, 0.0f);
+    const int snareLo = (int) (250.0 * kFft / sr), snareHi = (int) (5000.0 * kFft / sr), kickHi = (int) (130.0 * kFft / sr), lowHi = (int) (75.0 * kFft / sr);
     const int frames = n > kFft ? 1 + (n - kFft) / hop : 0;
-    for (auto* v : { &flux, &snareFlux, &kickFlux }) v->reserve ((size_t) frames);
+    for (auto* v : { &flux, &snareFlux, &kickFlux, &low }) v->reserve ((size_t) frames);
     for (int fr = 0; fr < frames; ++fr)
     {
         if ((fr & 255) == 0 && cancelled()) return f;
         const int st = fr * hop;
         for (int i = 0; i < kFft; ++i) buf[(size_t) i] = { mono[(size_t) (st + i)] * window[(size_t) i], 0.0f };
         fft.perform (buf.data(), false);
-        float fl = 0.0f, snare = 0.0f, kick = 0.0f;
+        float fl = 0.0f, snare = 0.0f, kick = 0.0f, sub = 0.0f;
         for (int k = 1; k <= fluxTop; ++k)
         {
             const float mag = std::abs (buf[(size_t) k]);
@@ -176,11 +194,13 @@ AudioFacts measure (const AudioBuffer& audio, double sr, const std::atomic<bool>
             prevMag[(size_t) k] = mag;
             if (k >= snareLo && k <= snareHi) snare += rise;
             if (k <= kickHi) kick += rise;
+            if (k <= lowHi) sub += mag * mag;
         }
         std::swap (prev, cur);
         flux.push_back (fr == 0 ? 0.0f : fl);
         snareFlux.push_back (fr == 0 ? 0.0f : snare);
         kickFlux.push_back (fr == 0 ? 0.0f : kick);
+        low.push_back (std::sqrt (sub));
     }
 
     // chroma: 16384-point frames (about 3 Hz bins), spectral peaks only between 65 Hz and 1.1 kHz,
@@ -262,7 +282,14 @@ AudioFacts measure (const AudioBuffer& audio, double sr, const std::atomic<bool>
     // autocorrelation: a beat repeats after 1, 2 and 4 beats, and its 8th notes after half a beat, so all
     // four have to agree (a dotted beat, 2/3 of the tempo, fails this). A tempo prior (log-gaussian around
     // 110 BPM) picks the octave, then isDoubleTime() checks it against the drums.
-    const Hits hits { blurred (onset), blurred (snareFlux), blurred (kickFlux) };
+    double lowHeld = 0.0;
+    {
+        auto sorted = low;
+        std::nth_element (sorted.begin(), sorted.begin() + (nf * 98) / 100, sorted.end());
+        const float loud = sorted[(size_t) ((nf * 98) / 100)];
+        lowHeld = (double) std::count_if (low.begin(), low.end(), [loud] (float v) { return v > 0.25f * loud; }) / nf;
+    }
+    const Hits hits { blurred (onset), blurred (snareFlux), blurred (kickFlux), lowHeld };
     constexpr double kSlowest = 58.0, kFastest = 200.0;
     const int lagMax = (int) std::ceil (4.0 * 60.0 * frameRate / kSlowest) + 2;
     std::vector<float> ac ((size_t) lagMax + 1, 0.0f);

@@ -24,7 +24,7 @@ public:
     void refresh();
 
 private:
-    void measure (const std::string& id);
+    void measure (const std::string& id, bool findTempo = false);
     void askTempo (Ui&);
     void findTempoAgain();
     void togglePreview();
