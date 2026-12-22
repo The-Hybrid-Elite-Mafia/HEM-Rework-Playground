@@ -126,6 +126,7 @@ bool Library::load (std::string& error)
         e.stars = jlimit (0, 5, v.has ("stars") ? v["stars"].toInt() : 0);
         e.added = v.has ("added") ? v["added"].toInt64() : 0;
         e.measured = v.has ("measured") && v["measured"].toBool();
+        e.bpmByHand = v.has ("bpmByHand") && v["bpmByHand"].toBool();
         e.facts = factsFromJson (v["facts"]);
         if (! e.id.empty() && ! e.file.empty()) entries.push_back (e);
     }
@@ -151,6 +152,7 @@ bool Library::save (std::string& error) const
         o.set ("stars", e.stars);
         o.set ("added", e.added);
         o.set ("measured", e.measured);
+        o.set ("bpmByHand", e.bpmByHand);
         o.set ("facts", factsToJson (e.facts));
         arr.push (std::move (o));
     }
@@ -212,6 +214,54 @@ bool Library::remove (const std::string& id, std::string& error)
         }
     error = "Not in the library";
     return false;
+}
+
+double Library::parseTempo (const std::string& text)
+{
+    std::string t = lower (text);
+    if (const auto unit = t.find ("bpm"); unit != std::string::npos) t.erase (unit, 3);
+    std::string digits;
+    bool dot = false;
+    const auto from = t.find_first_not_of (" \t"), to = t.find_last_not_of (" \t");
+    if (from == std::string::npos) return 0.0;
+    for (char c : t.substr (from, to - from + 1))
+    {
+        if (c >= '0' && c <= '9') digits += c;
+        else if ((c == '.' || c == ',') && ! dot) { digits += '.'; dot = true; }
+        else return 0.0;
+    }
+    if (digits.empty() || digits.size() > 12 || digits == ".") return 0.0;
+    const double bpm = std::round (std::stod (digits) * 10.0) / 10.0;
+    return bpm >= 40.0 && bpm <= 240.0 ? bpm : 0.0;
+}
+
+bool Library::setTempo (const std::string& id, double bpm)
+{
+    auto* e = find (id);
+    if (e == nullptr || ! (bpm >= 40.0 && bpm <= 240.0)) return false;
+    e->facts.bpm = bpm;
+    e->bpmByHand = true;
+    return true;
+}
+
+bool Library::clearTempo (const std::string& id)
+{
+    auto* e = find (id);
+    if (e == nullptr) return false;
+    e->bpmByHand = false;
+    e->measured = false;
+    return true;
+}
+
+bool Library::setMeasured (const std::string& id, const AudioFacts& facts)
+{
+    auto* e = find (id);
+    if (e == nullptr) return false;
+    const double byHand = e->facts.bpm;
+    e->facts = facts;
+    if (e->bpmByHand) e->facts.bpm = byHand;
+    e->measured = true;
+    return true;
 }
 
 Entry* Library::find (const std::string& id)

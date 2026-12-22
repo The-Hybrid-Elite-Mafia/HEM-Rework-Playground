@@ -25,6 +25,8 @@ public:
 
 private:
     void measure (const std::string& id);
+    void askTempo (Ui&);
+    void findTempoAgain();
     void togglePreview();
     void addToSession();
     void removeSelected();

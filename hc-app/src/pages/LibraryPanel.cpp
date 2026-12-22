@@ -1,5 +1,6 @@
 #include "LibraryPanel.hpp"
 #include "../platform/Platform.hpp"
+#include "../gui/Dialog.hpp"
 
 #include "BandTypes.hpp"
 #include "hem/pg/Files.hpp"
@@ -142,7 +143,7 @@ void LibraryPanel::measure (const std::string& id)
             --pendingMeasures;
             if (auto* entry = lib.find (id))
             {
-                if (ok) { entry->facts = facts; entry->measured = true; }
+                if (ok) lib.setMeasured (id, facts);   // a tempo set by hand stays
                 else app.status ("LIBRARY: can't read " + entry->title + (err.empty() ? std::string() : " (" + err + ")"));
                 dirty = true;
                 refresh();
@@ -202,6 +203,36 @@ void LibraryPanel::togglePreview()
             previewId = id;
         });
     });
+}
+
+void LibraryPanel::askTempo (Ui& ui)
+{
+    const auto* e = current();
+    if (e == nullptr) return;
+    DialogSpec d;
+    d.title = "Set the tempo";
+    d.message = "Beats per minute of \"" + e->title + "\" (40 to 240). It stays the way you set it.";
+    d.fields = { { "BPM", e->facts.bpm > 0.0 ? num (e->facts.bpm, e->facts.bpm == std::floor (e->facts.bpm) ? 0 : 1) : std::string() } };
+    d.buttons = { "OK", "CANCEL" };
+    d.accent = kLib;
+    d.width = 440.0f;
+    auto alivePtr = alive;
+    showDialog (ui, d, [this, alivePtr, id = e->id] (int b, const std::vector<std::string>& v)
+    {
+        if (! alivePtr->load() || b != 0 || v.empty()) return;
+        const double bpm = pg::library::Library::parseTempo (v[0]);
+        if (bpm <= 0.0) { app.status ("LIBRARY: the tempo has to be a number from 40 to 240."); return; }
+        if (lib.setTempo (id, bpm)) { dirty = true; refresh(); }
+    });
+}
+
+void LibraryPanel::findTempoAgain()
+{
+    const auto id = currentId();
+    if (! lib.clearTempo (id)) return;
+    dirty = true;
+    measure (id);
+    refresh();
 }
 
 void LibraryPanel::addToSession()
@@ -353,7 +384,7 @@ void LibraryPanel::draw (Ui& ui, Rect area)
                 case cTitle:  t = e->title; break;
                 case cKind:   t = e->kind; break;
                 case cGenre:  t = e->genre; break;
-                case cBpm:    t = ! e->measured ? "..." : e->facts.bpm > 0.0 ? num (e->facts.bpm, e->facts.bpm == std::floor (e->facts.bpm) ? 0 : 1) : "-"; just = HAlign::right; break;
+                case cBpm:    t = ! e->measured && ! e->bpmByHand ? "..." : e->facts.bpm > 0.0 ? num (e->facts.bpm, e->facts.bpm == std::floor (e->facts.bpm) ? 0 : 1) : "-"; just = HAlign::right; break;
                 case cKey:    t = ! e->measured ? "..." : e->facts.keyRoot >= 0 ? e->facts.keyName() : "-"; break;
                 case cLength: t = e->facts.seconds > 0.0 ? timeText (e->facts.seconds) : "..."; just = HAlign::right; break;
                 case cLufs:   t = e->measured && e->facts.lufs > -70.0f ? num (e->facts.lufs, 1) : "-"; just = HAlign::right; break;
@@ -383,7 +414,8 @@ void LibraryPanel::draw (Ui& ui, Rect area)
                  brighter (kLib, 0.5f));
     std::string more;
     if (e->measured && e->facts.lufs > -70.0f) more = num (e->facts.lufs, 1) + " LUFS   peak " + num (e->facts.peakDb, 1) + " dB";
-    if (e->measured && e->facts.bpm > 0.0 && e->facts.tempoConfidence < 0.3f) more += "   (tempo is a rough guess)";
+    if (e->bpmByHand) more += "   (tempo set by hand)";
+    else if (e->measured && e->facts.bpm > 0.0 && e->facts.tempoConfidence < 0.3f) more += "   (tempo is a rough guess)";
     p.panelText (more, facts, 12.0f, HAlign::left, VAlign::middle, colours::paperDim);
 
     auto line = [&d] (float h) { const Rect x = takeTop (d, h); takeTop (d, 6.0f); return x; };
@@ -429,11 +461,20 @@ void LibraryPanel::draw (Ui& ui, Rect area)
         Rect bpmB = trimLeft (two, 3.0f);
         const bool hasBpm = e->facts.bpm > 0.0;
         const Rect dbl = trimRight (takeLeft (bpmB, bpmB.w * 0.5f), 2.0f);
-        if (ui.button (subId (base, 6), dbl, "BPM x2", ButtonLook::plate, kLib, hasBpm)) { e->facts.bpm *= 2.0; dirty = true; refresh(); }
+        if (ui.button (subId (base, 6), dbl, "BPM x2", ButtonLook::plate, kLib, hasBpm)) { e->facts.bpm *= 2.0; e->bpmByHand = true; dirty = true; refresh(); }
         ui.tooltip (dbl, "The tempo read half as fast as it really is? Double it.");
         const Rect half = trimLeft (bpmB, 2.0f);
-        if (ui.button (subId (base, 7), half, "BPM / 2", ButtonLook::plate, kLib, hasBpm)) { e->facts.bpm *= 0.5; dirty = true; refresh(); }
+        if (ui.button (subId (base, 7), half, "BPM / 2", ButtonLook::plate, kLib, hasBpm)) { e->facts.bpm *= 0.5; e->bpmByHand = true; dirty = true; refresh(); }
         ui.tooltip (half, "The tempo read twice as fast as it really is? Halve it.");
+    }
+    two = line (30.0f);
+    {
+        const Rect setB = trimRight (takeLeft (two, two.w * 0.5f), 3.0f);
+        if (ui.button (subId (base, 16), setB, "SET BPM...", ButtonLook::plate, kLib)) askTempo (ui);
+        ui.tooltip (setB, "Type the right tempo yourself. It stays, also when the song is measured again.");
+        const Rect againB = trimLeft (two, 3.0f);
+        if (ui.button (subId (base, 17), againB, "FIND BPM AGAIN", ButtonLook::plate, kLib, e->measured)) findTempoAgain();
+        ui.tooltip (againB, "Forget the tempo you set and measure the file again");
     }
     two = line (30.0f);
     {

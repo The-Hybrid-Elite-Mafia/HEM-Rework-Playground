@@ -46,6 +46,33 @@ int indexOf (const std::vector<std::string>& v, const std::string& s)
     return it == v.end() ? -1 : (int) (it - v.begin());
 }
 
+/** A made-up beat with chords: kick and snare taking turns on the beats, 8th-note hats, one chord a bar. */
+AudioBuffer madeUpBeat (double bpm, int key, bool minor, double sr)
+{
+    static constexpr int chords[2][4][3] { { { 0, 4, 7 }, { 5, 9, 12 }, { 7, 11, 14 }, { 0, 4, 7 } }, { { 0, 3, 7 }, { 5, 8, 12 }, { 7, 10, 14 }, { 0, 3, 7 } } };
+    constexpr double tau = 6.283185307179586;
+    AudioBuffer a (2, (int) (sr * 24.0));
+    band::Rng rng (5);
+    auto noise = [&rng] { return rng.uniform() * 2.0 - 1.0; };
+    const double beatLen = 60.0 / bpm * sr;
+    for (int i = 0; i < a.getNumSamples(); ++i)
+    {
+        const int beat = (int) (i / beatLen);
+        const double t = (i - beat * beatLen) / sr, hat = std::fmod ((double) i, beatLen * 0.5) / sr, bar = std::fmod ((double) i, beatLen * 4.0) / sr;
+        double v = beat % 2 == 0 ? 0.5 * std::sin (tau * (55.0 * t + 8.0 * (1.0 - std::exp (-t * 30.0)))) * std::exp (-t * 12.0)
+                                 : 0.25 * noise() * std::exp (-t * 25.0);
+        v += 0.06 * noise() * std::exp (-hat * 90.0);
+        for (int k = 0; k < 3; ++k)
+        {
+            const double hz = 261.6256 * std::pow (2.0, (key + chords[minor ? 1 : 0][(beat / 4) % 4][k] - 12) / 12.0);
+            v += 0.07 * (std::sin (tau * hz * i / sr) + 0.4 * std::sin (2.0 * tau * hz * i / sr)) * std::min (1.0, bar * 50.0) * std::exp (-bar * 0.6);
+        }
+        a.setSample (0, i, (float) v);
+        a.setSample (1, i, (float) v);
+    }
+    return a;
+}
+
 bool has (const std::string& hay, const char* needle) { return hay.find (needle) != std::string::npos; }
 } // namespace
 
@@ -80,6 +107,31 @@ public:
                 expect (f.lufs > -40.0f && f.lufs < 0.0f);
             }
         }
+
+        beginTest ("fast and slow beats read at their real tempo (172 used to read 114.7, 70 used to read 140)");
+        struct Beat { double bpm; int key; bool minor; };
+        for (const auto& c : { Beat { 70.0, 9, true }, Beat { 92.0, 7, false }, Beat { 110.0, 2, false }, Beat { 128.0, 0, true }, Beat { 140.0, 5, false },
+                               Beat { 150.0, 4, true }, Beat { 160.0, 7, false }, Beat { 172.0, 4, true }, Beat { 180.0, 2, false } })
+        {
+            const auto f = library::measure (madeUpBeat (c.bpm, c.key, c.minor, 48000.0), 48000.0);
+            logMessage ("made " + Str (c.bpm, 0) + " BPM, read " + Str (f.bpm, 1));
+            expectWithinAbsoluteError (f.bpm, c.bpm, 0.5, "a " + Str (c.bpm, 0) + " BPM beat read as " + Str (f.bpm, 1));
+        }
+
+        beginTest ("fast Band Forge songs read at their real tempo");
+        for (const auto& c : { Case { Genre::bluegrass, 2, false, 150.0 }, Case { Genre::blues, 4, false, 184.0 },
+                               Case { Genre::outlawCountry, 7, false, 184.0 }, Case { Genre::gospel, 5, false, 150.0 } })
+        {
+            const auto f = library::measure (bandMix (c.g, c.key, c.minor, c.bpm, 5, 48000.0), 48000.0);
+            expectWithinAbsoluteError (f.bpm, c.bpm, 0.5, Str (band::genreName (c.g)) + " at " + Str (c.bpm, 0) + " read as " + Str (f.bpm, 1));
+        }
+
+        beginTest ("a typed tempo is understood, or refused when it can't be one");
+        expectEquals (library::Library::parseTempo ("172"), 172.0);
+        expectEquals (library::Library::parseTempo (" 92.5 BPM "), 92.5);
+        expectEquals (library::Library::parseTempo ("92,5"), 92.5);
+        for (const char* bad : { "", " ", "fast", "39", "241", "-120", "1.2.3", ".", "12 0", "1e2" })
+            expectEquals (library::Library::parseTempo (bad), 0.0);
 
         beginTest ("silence and very short files don't invent a tempo or key");
         {
@@ -154,6 +206,24 @@ public:
             expectEquals ((int) again.query ("trap minor", "", 1, true).size(), 2);      // both beats: trap + C# minor
             expectEquals (again.query ("", "", 0, false)[0], idSong);              // 5 stars first
             logMessage ("trap beat measured " + Str (again.find (idBeat)->facts.bpm) + " BPM, " + again.find (idBeat)->facts.keyName());
+            // a tempo set by hand is saved, survives measuring again, and can be handed back to the finder
+            {
+                const auto measured = again.find (idBeat)->facts;
+                expect (again.setTempo (idBeat, 172.0) && ! again.setTempo (idBeat, 300.0) && ! again.setTempo ("nobody", 120.0));
+                expect (again.save (err), err);
+                library::Library third (dir / "Library");
+                expect (third.load (err), err);
+                expect (third.find (idBeat)->bpmByHand && ! third.find (idSong)->bpmByHand);
+                expectEquals (third.find (idBeat)->facts.bpm, 172.0);
+                expect (third.setMeasured (idBeat, measured));
+                expectEquals (third.find (idBeat)->facts.bpm, 172.0);
+                expect (indexOf (third.query ("172", "", 8, true), idBeat) >= 0, "found by the tempo set by hand");
+                expect (third.clearTempo (idBeat) && ! third.find (idBeat)->measured);
+                expect (third.setMeasured (idBeat, measured) && third.find (idBeat)->measured);
+                expectEquals (third.find (idBeat)->facts.bpm, measured.bpm);
+                again.find (idBeat)->facts = measured;
+                again.find (idBeat)->bpmByHand = false;
+            }
             const auto byTempo = again.query ("", "", 4, true);
             expect (indexOf (byTempo, idVocal) < indexOf (byTempo, idSong), "74 BPM before 96 BPM");
 

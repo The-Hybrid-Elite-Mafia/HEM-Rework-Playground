@@ -40,6 +40,78 @@ float interp (const std::vector<float>& v, double x)
     const float t = (float) (x - i);
     return v[(size_t) i] + t * (v[(size_t) i + 1] - v[(size_t) i]);
 }
+
+/** Triangle blur over 5 frames (about 50 ms). A one-frame-wide hit only lines up with itself when the
+    beat is a whole number of frames long, which is why some fast tempos used to be missed. */
+std::vector<float> blurred (const std::vector<float>& v)
+{
+    static constexpr float k[5] { 1.0f / 9.0f, 2.0f / 9.0f, 3.0f / 9.0f, 2.0f / 9.0f, 1.0f / 9.0f };
+    std::vector<float> out (v.size(), 0.0f);
+    const int n = (int) v.size();
+    for (int i = 0; i < n; ++i)
+        for (int j = -2; j <= 2; ++j)
+            if (i + j >= 0 && i + j < n) out[(size_t) i] += k[j + 2] * v[(size_t) (i + j)];
+    return out;
+}
+
+/** The three hit curves the tempo is read from (one value per frame, blurred). */
+struct Hits
+{
+    std::vector<float> all;     // every onset
+    std::vector<float> snare;   // 250 Hz - 5 kHz energy jumps: snares and claps far above hats
+    std::vector<float> kick;    // below 130 Hz: kicks and bass notes
+};
+
+struct BeatFit { double period = 0.0, phase = 0.0, strength = -1.0; };
+
+/** The best phase (half-frame steps) for a beat `period` frames long. */
+BeatFit fitPhase (const std::vector<float>& v, double period)
+{
+    BeatFit f { period, 0.0, -1.0 };
+    const double end = (double) v.size() - 1.0;
+    for (double ph = 0.0; ph < period; ph += 0.5)
+    {
+        double s = 0.0;
+        int k = 0;
+        for (double t = ph; t < end; t += period, ++k) s += interp (v, t);
+        s /= jmax (1, k);
+        if (s > f.strength) { f.strength = s; f.phase = ph; }
+    }
+    return f;
+}
+
+/** Average height `offset` beats after every `step`-th beat. */
+double averageAt (const std::vector<float>& v, const BeatFit& f, double offset, int step = 1)
+{
+    double s = 0.0;
+    int k = 0;
+    for (double t = f.phase + offset * f.period; t < (double) v.size() - 1.0; t += step * f.period, ++k) s += interp (v, t);
+    return s / jmax (1, k);
+}
+
+/** Decides between a tempo and its double from where the drums fall. `slow` = the slower reading. */
+bool isDoubleTime (const Hits& h, double slow, double frameRate)
+{
+    BeatFit fit;
+    for (double bpm = slow * 0.985; bpm <= slow * 1.015; bpm += 0.05)
+        if (const auto f = fitPhase (h.all, 60.0 * frameRate / bpm); f.strength > fit.strength) fit = f;
+    const double on = jmax (1.0e-9, averageAt (h.all, fit, 0.0));
+    const double half = averageAt (h.all, fit, 0.5) / on;                                                   // hits half-way between the slow beats
+    const double quarters = jmax (averageAt (h.all, fit, 0.25), averageAt (h.all, fit, 0.75)) / on;         // and at the quarters
+    const double snare = averageAt (h.snare, fit, 0.5) / jmax (1.0e-9, averageAt (h.snare, fit, 0.0));
+
+    // the same hit on every half beat and nothing between: a plain pulse, take the comfortable speed
+    if (half >= 0.97 && quarters < 0.05 && slow >= 85.0) return false;
+    // the backbeat sits between the slow beats: kick - snare - kick - snare runs at the double tempo
+    if (snare >= 0.72) return true;
+    // four on the floor: a kick on every half beat
+    double lo = 1.0e30, hi = 1.0e-9;
+    for (double q : { 0.0, 0.5, 1.0, 1.5 }) { const double k = averageAt (h.kick, fit, q, 2); lo = jmin (lo, k); hi = jmax (hi, k); }
+    if (lo >= 0.6 * hi) return true;
+    // busy at the quarters: 8th-note hats of the double tempo (trap), or 16ths of the slow one.
+    // Nothing at the quarters: the "beats" of the double tempo were only 8th-note hats.
+    return quarters >= 0.3 && (slow < 82.0 || snare >= 0.45);
+}
 } // namespace
 
 std::string AudioFacts::keyName() const
@@ -84,23 +156,31 @@ AudioFacts measure (const AudioBuffer& audio, double sr, const std::atomic<bool>
     const int fluxTop = jmin (bins - 1, (int) (10000.0 * kFft / sr));
     std::vector<std::complex<float>> buf ((size_t) kFft);
     std::vector<float> prev ((size_t) bins, 0.0f), cur ((size_t) bins);
-    std::vector<float> flux;
+    std::vector<float> flux, snareFlux, kickFlux, prevMag ((size_t) bins, 0.0f);
+    const int snareLo = (int) (250.0 * kFft / sr), snareHi = (int) (5000.0 * kFft / sr), kickHi = (int) (130.0 * kFft / sr);
     const int frames = n > kFft ? 1 + (n - kFft) / hop : 0;
-    flux.reserve ((size_t) frames);
+    for (auto* v : { &flux, &snareFlux, &kickFlux }) v->reserve ((size_t) frames);
     for (int fr = 0; fr < frames; ++fr)
     {
         if ((fr & 255) == 0 && cancelled()) return f;
         const int st = fr * hop;
         for (int i = 0; i < kFft; ++i) buf[(size_t) i] = { mono[(size_t) (st + i)] * window[(size_t) i], 0.0f };
         fft.perform (buf.data(), false);
-        float fl = 0.0f;
+        float fl = 0.0f, snare = 0.0f, kick = 0.0f;
         for (int k = 1; k <= fluxTop; ++k)
         {
-            cur[(size_t) k] = std::log1p (1000.0f * std::abs (buf[(size_t) k]));
+            const float mag = std::abs (buf[(size_t) k]);
+            cur[(size_t) k] = std::log1p (1000.0f * mag);
             fl += jmax (0.0f, cur[(size_t) k] - prev[(size_t) k]);
+            const float rise = jmax (0.0f, mag - prevMag[(size_t) k]);
+            prevMag[(size_t) k] = mag;
+            if (k >= snareLo && k <= snareHi) snare += rise;
+            if (k <= kickHi) kick += rise;
         }
         std::swap (prev, cur);
         flux.push_back (fr == 0 ? 0.0f : fl);
+        snareFlux.push_back (fr == 0 ? 0.0f : snare);
+        kickFlux.push_back (fr == 0 ? 0.0f : kick);
     }
 
     // chroma: 16384-point frames (about 3 Hz bins), spectral peaks only between 65 Hz and 1.1 kHz,
@@ -179,36 +259,37 @@ AudioFacts measure (const AudioBuffer& audio, double sr, const std::atomic<bool>
         }
     }
 
-    // autocorrelation with a tempo prior (log-gaussian around 110 BPM), plus half the score of the
-    // double period so a beat whose 8th notes are loud still reads as the beat
-    const int lagMin = (int) std::floor (frameRate * 60.0 / 200.0), lagMax = (int) std::ceil (frameRate * 60.0 / 40.0);
-    std::vector<double> ac ((size_t) lagMax * 2 + 2, 0.0);
-    for (int lag = lagMin; lag <= 2 * lagMax + 1 && lag < nf; ++lag)
+    // autocorrelation: a beat repeats after 1, 2 and 4 beats, and its 8th notes after half a beat, so all
+    // four have to agree (a dotted beat, 2/3 of the tempo, fails this). A tempo prior (log-gaussian around
+    // 110 BPM) picks the octave, then isDoubleTime() checks it against the drums.
+    const Hits hits { blurred (onset), blurred (snareFlux), blurred (kickFlux) };
+    constexpr double kSlowest = 58.0, kFastest = 200.0;
+    const int lagMax = (int) std::ceil (4.0 * 60.0 * frameRate / kSlowest) + 2;
+    std::vector<float> ac ((size_t) lagMax + 1, 0.0f);
+    for (int lag = (int) (0.5 * 60.0 * frameRate / kFastest); lag <= lagMax && lag < nf; ++lag)
     {
         if ((lag & 31) == 0 && cancelled()) return f;
         double s = 0.0;
-        for (int i = 0; i + lag < nf; ++i) s += (double) onset[(size_t) i] * onset[(size_t) (i + lag)];
-        ac[(size_t) lag] = s / (nf - lag);
+        for (int i = 0; i + lag < nf; ++i) s += (double) hits.all[(size_t) i] * hits.all[(size_t) (i + lag)];
+        ac[(size_t) lag] = (float) (s / (nf - lag));
     }
-    auto weighted = [&] (int lag)
+    double coarse = 0.0, bestScore = 0.0;
+    for (double bpm = kSlowest; bpm <= kFastest; bpm += 0.1)
     {
-        if (lag <= 0 || lag >= (int) ac.size()) return 0.0;
-        const double bpm = 60.0 * frameRate / lag;
-        const double o = std::log2 (bpm / 110.0) / 1.0;
-        return ac[(size_t) lag] * std::exp (-0.5 * o * o);
-    };
-    int bestLag = 0;
-    double bestScore = 0.0;
-    const int searchLo = (int) std::floor (frameRate * 60.0 / 185.0), searchHi = (int) std::ceil (frameRate * 60.0 / 58.0);
-    for (int lag = searchLo; lag <= searchHi; ++lag)
-    {
-        const double s = weighted (lag) + 0.5 * weighted (2 * lag);
-        if (s > bestScore) { bestScore = s; bestLag = lag; }
+        const double period = 60.0 * frameRate / bpm, octaves = std::log2 (bpm / 110.0);
+        const double s = (0.5 * interp (ac, 0.5 * period) + interp (ac, period) + interp (ac, 2.0 * period) + interp (ac, 4.0 * period))
+                         * std::exp (-0.5 * octaves * octaves);
+        if (s > bestScore) { bestScore = s; coarse = bpm; }
     }
-    if (bestLag == 0) return f;
+    if (coarse <= 0.0) return f;
+    if (coarse < 101.0 || coarse >= 119.0)   // in between there is only one sensible reading
+    {
+        const double slow = coarse < 101.0 ? coarse : 0.5 * coarse;
+        if (cancelled()) return f;
+        coarse = isDoubleTime (hits, slow, frameRate) ? 2.0 * slow : slow;
+    }
 
     // beat comb: fine tempo (+-3 %) and phase over the whole song
-    const double coarse = 60.0 * frameRate / bestLag;
     double bestBpm = coarse, bestComb = -1.0;
     double mean = 0.0;
     for (float v : onset) mean += v;

@@ -22,6 +22,7 @@ struct Entry
     std::int64_t added = 0;        // ms since 1970
     AudioFacts facts;
     bool measured = false;
+    bool bpmByHand = false;        // Steven set the tempo himself: measuring again must not change it
 
     /** "Beat  -  96 BPM  -  G major  -  3:12" */
     std::string summary() const;
@@ -51,6 +52,16 @@ public:
     std::string addFile (const std::filesystem::path& source, std::string& error);
     /** Takes the entry out of the list and moves its file to Library/Removed (never deleted). */
     bool remove (const std::string& id, std::string& error);
+
+    /** A typed tempo ("172", "92.5 BPM", "92,5"), or 0 if it isn't a number from 40 to 240. */
+    static double parseTempo (const std::string& text);
+    /** Sets the tempo by hand (kept from then on, also when the file is measured again). False if the
+        entry isn't there or the tempo is outside 40 to 240 BPM. */
+    bool setTempo (const std::string& id, double bpm);
+    /** Forgets a tempo set by hand and marks the entry to be measured again. */
+    bool clearTempo (const std::string& id);
+    /** Stores what was measured; a tempo set by hand stays. */
+    bool setMeasured (const std::string& id, const AudioFacts& facts);
 
     int size() const noexcept { return (int) entries.size(); }
     Entry* find (const std::string& id);

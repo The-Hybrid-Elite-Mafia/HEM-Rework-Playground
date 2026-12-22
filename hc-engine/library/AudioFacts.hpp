@@ -22,8 +22,9 @@ struct AudioFacts
     std::string keyName() const;
 };
 
-/** Tempo: onset envelope (spectral flux) -> autocorrelation with a tempo prior around 110 BPM,
-    refined by a beat comb. Key: chroma against Krumhansl major / minor key profiles.
+/** Tempo (58 to 200 BPM): onset envelope (spectral flux) -> autocorrelation that has to agree at half,
+    1, 2 and 4 beats, with a prior around 110 BPM; tempo or double tempo is then decided by where the
+    kick, snare and hats fall; refined by a beat comb. Key: chroma against Krumhansl major / minor key profiles.
     Loudness: BS.1770 integrated. Returns early (partial facts) if cancel is set. */
 AudioFacts measure (const AudioBuffer& audio, double sampleRate, const std::atomic<bool>* cancel = nullptr);
 } // namespace hem::pg::library

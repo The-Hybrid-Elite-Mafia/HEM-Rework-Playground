@@ -144,6 +144,39 @@ public:
             }
         }
 
+        beginTest ("the 808 plays without Trap Drums (same part as with them), and nothing else in the band changes");
+        for (auto g : { Genre::trap, Genre::popTrap })
+            for (std::uint32_t seed : { 1u, 9u, 40u })
+            {
+                Request r; r.genre = g; r.minor = true; r.seed = seed;
+                const auto with = compose (r);
+                r.instruments.clear();
+                for (auto i : defaultInstruments (g)) if (i != Instrument::trapDrums) r.instruments.push_back (i);
+                const auto without = compose (r);
+                for (auto& p : without.parts)
+                    for (auto& q : with.parts)
+                    {
+                        if (q.instrument != p.instrument) continue;
+                        const Str what = Str (genreName (g)) + " seed " + Str ((int) seed) + " " + instrumentName (p.instrument);
+                        expect (! p.notes.empty(), what + " has no notes without Trap Drums");
+                        bool same = p.notes.size() == q.notes.size();
+                        for (size_t k = 0; same && k < p.notes.size(); ++k)
+                            same = p.notes[k].start == q.notes[k].start && p.notes[k].length == q.notes[k].length && p.notes[k].pitch == q.notes[k].pitch
+                                   && p.notes[k].velocity == q.notes[k].velocity && p.notes[k].articulation == q.notes[k].articulation;
+                        expect (same, what + " changed when Trap Drums was taken out");
+                    }
+            }
+        {
+            Request r; r.genre = Genre::trap; r.minor = true; r.fullSong = false; r.instruments = { Instrument::bass808 };   // the 808 alone
+            std::vector<Stem> stems;
+            expect (renderSong (compose (r), kSr, stems) && stems.size() == 1);
+            if (stems.size() == 1)
+            {
+                const double level = rmsDb (stems[0].audio, 0.0, stems[0].audio.getNumSamples() / kSr);
+                expect (level > -30.0, "the 808 on its own is silent: " + Str (level, 1) + " dB");
+            }
+        }
+
         beginTest ("short song is about a minute; custom tempo is used");
         {
             Request r; r.genre = Genre::folk; r.fullSong = false; r.bpm = 120.0; r.seed = 1;

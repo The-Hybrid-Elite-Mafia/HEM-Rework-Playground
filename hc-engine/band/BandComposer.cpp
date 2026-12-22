@@ -325,6 +325,19 @@ void writeTrapDrums (Writer& w, std::vector<Note>& out, std::vector<double>& kic
     }
 }
 
+/** Each part has its own random numbers, so taking one instrument out never changes the others. */
+Rng partRng (const Song& song, I inst) { return Rng (song.request.seed * 2654435761u + (uint32_t) inst * 97u + 1u); }
+
+/** Where this song's trap kick falls (beats), also when Trap Drums is not in the band. */
+std::vector<double> trapKickTimes (const Song& song)
+{
+    Writer w { song, partRng (song, I::trapDrums) };
+    std::vector<Note> unheard;
+    std::vector<double> kicks;
+    writeTrapDrums (w, unheard, kicks);
+    return kicks;
+}
+
 //==============================================================================
 // Bass
 //==============================================================================
@@ -790,13 +803,18 @@ Song compose (const Request& reqIn)
         Part part;
         part.instrument = inst;
         part.pan = panFor (inst, rhythmIndex++);
-        Writer w { song, Rng (req.seed * 2654435761u + (uint32_t) inst * 97u + 1u) };
+        Writer w { song, partRng (song, inst) };
         const Genre g = req.genre;
         switch (inst)
         {
             case I::drums:          writeDrums (w, part.notes); break;
             case I::trapDrums:      writeTrapDrums (w, part.notes, kicks); break;
-            case I::bass: case I::uprightBass: case I::bass808: writeBass (w, inst, part.notes, kicks); break;
+            case I::bass: case I::uprightBass: writeBass (w, inst, part.notes, kicks); break;
+            case I::bass808:
+                // no trap kick in the band: the 808 plays the part it would have had with this seed's kick
+                // (the same notes as with Trap Drums ticked), instead of a silent track
+                writeBass (w, inst, part.notes, kicks.empty() ? trapKickTimes (song) : kicks);
+                break;
             case I::acousticGuitar:
                 writeStrum (w, part.notes, g == Genre::bluegrass || g == Genre::outlawCountry, g == Genre::folk || g == Genre::cinematic);
                 break;
