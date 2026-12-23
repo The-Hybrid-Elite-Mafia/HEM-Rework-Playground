@@ -135,9 +135,12 @@ bool isDoubleTime (const Hits& h, double slow, double frameRate)
     // the same hit on every half beat and nothing between: a plain pulse, take the comfortable speed
     if (half >= 0.97 && quarters < 0.05 && slow >= 85.0) return false;
     const bool hats = quarters >= 0.3;
-    // the backbeat sits between the slow beats: kick - snare - kick - snare runs at the double tempo. At 82 and up it has
-    // to be clearer: a boom bap kick half-way between two beats leaks into the snare band and reads up to 0.75
-    if (snare >= (slow >= 82.0 ? 0.8 : 0.72)) return true;
+    // the backbeat sits between the slow beats: kick - snare - kick - snare runs at the double tempo
+    const bool boomBapZone = slow >= 82.0 && slow <= 92.8;
+    if (! boomBapZone && snare >= 0.72) return true;
+    // Boom bap and R&B live at 82 to 92, often with a kick half-way between two beats. That kick leaks into the snare band
+    // (up to 0.75), so there the snare must be clearer, or the kick not in its way.
+    if (boomBapZone && (snare >= 0.8 || (snare >= (hats ? 0.65 : 0.72) && (kickHalf < 0.3 || (kickQuarter >= 0.5 && kickQuarter >= kickHalf))))) return true;
     // the same, counted from the other side: the "beats" are the snares and every kick falls between them
     if (half >= 0.5 && jmin (kick[2], kick[6]) >= 2.0 * jmax (kick[0], kick[4])) return true;
     // boom-chick: no kick between the slow beats, but a soft snare or strum there, far above what hats do
@@ -148,10 +151,12 @@ bool isDoubleTime (const Hits& h, double slow, double frameRate)
     if (! hats) return false;
     // busy at the quarters: 8th-note hats of the double tempo (trap), or 16th hats of the slow one. The hats sound the
     // same, so the rest decides: trap holds long 808s, rolls its hats and kicks off the beat.
-    if (slow < 82.0) return snare >= 0.45 || h.lowHeld >= 0.42 || jmax (kickHalf, kickQuarter) >= 0.38;
-    // Boom bap and R&B live from here up, and a kick half-way between two beats is normal there, so it proves nothing.
-    // Above 92 the double would be faster than trap goes.
-    if (slow > 92.8) return false;
+    // hits at the eighths of the slow beat are 32nd-note hat rolls: trap, also with no 808 and one kick per bar
+    const double rolls = jmax (jmax (averageAt (h.all, fit, 0.125), averageAt (h.all, fit, 0.375)),
+                               jmax (averageAt (h.all, fit, 0.625), averageAt (h.all, fit, 0.875))) / on;
+    if (slow < 82.0 && rolls >= (slow < 70.0 ? 0.2 : 0.06)) return true;   // below 70, 16th hats alone read up to 0.16
+    if (! boomBapZone) return snare >= 0.45 || (slow < 82.0 && (h.lowHeld >= 0.42 || jmax (kickHalf, kickQuarter) >= 0.38));
+    // here a kick half-way between the beats proves nothing, so it takes long 808s, hat rolls or kicks at the quarters
     return h.lowHeld >= 0.63 || rollShare (h.sharp, fit) >= 0.06 || (kickQuarter >= 0.45 && kickQuarter >= 1.5 * kickHalf)
         || (h.lowHeld >= 0.5 && kickQuarter >= 0.5 && kickQuarter >= kickHalf);
 }
