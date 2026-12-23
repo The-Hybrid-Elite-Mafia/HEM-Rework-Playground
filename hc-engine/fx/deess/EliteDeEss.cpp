@@ -23,6 +23,7 @@ namespace
 EliteDeEss::EliteDeEss() : Plugin (info, deEssLayout())
 {
     pFreq = raw ("freq"); pThreshold = raw ("threshold"); pRange = raw ("range"); pListen = raw ("listen"); pOutput = raw ("output");
+    zero.watch (paramSet);
 }
 
 void EliteDeEss::prepareDsp (double fs, int)
@@ -33,6 +34,7 @@ void EliteDeEss::prepareDsp (double fs, int)
     grCoeff = dsp::timeCoeff (2.0, fs);
     output.reset (fs, 0.03);
     output.setCurrentAndTargetValue (params::dbToGain (param (pOutput)));
+    zero.prepare (fs);
     resetDsp();
 }
 
@@ -40,6 +42,8 @@ void EliteDeEss::resetDsp() noexcept
 {
     for (auto* a : { &hpL, &hpR, &lpL, &lpR, &det }) for (auto& s : *a) s.reset();
     env = grSmooth = 0.0f;
+    for (auto& g : glide) g.reset();
+    zero.restart();
 }
 
 void EliteDeEss::processDsp (float* left, float* right, int n) noexcept
@@ -59,6 +63,17 @@ void EliteDeEss::processDsp (float* left, float* right, int n) noexcept
     const bool listen = param (pListen) > 0.5f;
     output.setTargetValue (params::dbToGain (param (pOutput)));
 
+    bool clear = false;
+    const auto path = zero.begin (left, right, n, clear);
+    const bool untouched = path == decltype (zero)::Path::untouched, gliding = path == decltype (zero)::Path::gliding;
+    if (untouched) output.setCurrentAndTargetValue (output.getTargetValue());
+    if (clear)
+    {
+        for (auto* a : { &hpL, &hpR, &lpL, &lpR }) for (auto& s : *a) s.reset();
+        for (auto& g : glide) g.reset();
+    }
+    const std::array<double, 1> splitAt { gliding ? std::tan (MathConstants<double>::pi * jmin (0.49, f * 0.7 / sampleRateHz)) : 1.0 };
+
     float maxGr = 0.0f, maxSib = -120.0f;
     for (int i = 0; i < n; ++i)
     {
@@ -72,10 +87,27 @@ void EliteDeEss::processDsp (float* left, float* right, int n) noexcept
         grSmooth = wantGr + grCoeff * (grSmooth - wantGr);
         const float g = dsp::dbToLin (-grSmooth);
 
-        const float hl = hpL[1].process (splitHp, hpL[0].process (splitHp, l));
-        const float hr = hpR[1].process (splitHp, hpR[0].process (splitHp, r));
-        const float lowL = lpL[1].process (splitLp, lpL[0].process (splitLp, l));
-        const float lowR = lpR[1].process (splitLp, lpR[0].process (splitLp, r));
+        maxGr = jmax (maxGr, grSmooth);
+        maxSib = jmax (maxSib, levelDb);
+        if (untouched) continue;   // only the ESS LEVEL meter keeps listening
+
+        float hl = hpL[1].process (splitHp, hpL[0].process (splitHp, l));
+        float hr = hpR[1].process (splitHp, hpR[0].process (splitHp, r));
+        float lowL = lpL[1].process (splitLp, lpL[0].process (splitLp, l));
+        float lowR = lpR[1].process (splitLp, lpR[0].process (splitLp, r));
+        if (gliding)
+        {
+            zero.step (splitAt);
+            if (zero.splitsMustClear()) for (auto& s : glide) s.reset();
+            const float own = zero.ownShare();
+            double gl, gh;
+            glide[0].process (l, zero.g (0), gl, gh);
+            lowL = (float) gl + own * (lowL - (float) gl);
+            hl = (float) gh + own * (hl - (float) gh);
+            glide[1].process (r, zero.g (0), gl, gh);
+            lowR = (float) gl + own * (lowR - (float) gl);
+            hr = (float) gh + own * (hr - (float) gh);
+        }
         const float o = output.getNextValue();
         if (listen)
         {
@@ -87,8 +119,12 @@ void EliteDeEss::processDsp (float* left, float* right, int n) noexcept
             left[i] = (lowL + hl * g) * o;
             right[i] = (lowR + hr * g) * o;
         }
-        maxGr = jmax (maxGr, grSmooth);
-        maxSib = jmax (maxSib, levelDb);
+        if (gliding)
+        {
+            const float w = zero.wetShare();
+            left[i] = l + w * (left[i] - l);
+            right[i] = r + w * (right[i] - r);
+        }
     }
     setReadout (gr, maxGr);
     setReadout (sibilanceDb, maxSib);

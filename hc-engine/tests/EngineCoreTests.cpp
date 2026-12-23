@@ -277,9 +277,11 @@ public:
             const auto out = render (info->id, in, {}, false);
             const double change = diffDb (out, in, latency);
             const std::string id = info->id;
-            if (id == "elite-bass" || id == "elite-de-ess" || id == "elite-multiband")
+            if (id == "elite-de-ess" || id == "elite-multiband")
+                expect (out.l == in.l && out.r == in.r, "not bit for bit the same at its starting values");
+            else if (id == "elite-bass")
             {
-                // These split the sound into bands and add them back together. The bands add back to the
+                // It splits the sound into bands and adds them back together. The bands add back to the
                 // same level and tone, but the split turns the phase of the low end a little, so the
                 // waveform is not sample-for-sample the same. Checked here: level and tone in every
                 // third-octave band from 40 Hz to 16 kHz stay within 0.1 dB.

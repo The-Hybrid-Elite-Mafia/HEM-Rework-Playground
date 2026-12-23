@@ -5,3 +5,7 @@ elite-doubler|delay=5.000|0.10.0 read one sample past the end of its delay line 
 elite-channel||0.10.0 faded OUTPUT in from silence over the first 20 ms after every start; now it starts at full level|start-only
 elite-hush|amount=0.000|AMOUNT at 0 now means off (0.10.0 still took out what sat right on the noise floor)
 elite-lofi|tone=20000.000|TONE at the top (20 kHz) now means no filter at all (0.10.0 still filtered there)
+elite-multiband|default|at zero settings the sound now passes through untouched, bit for bit (0.10.0 still turned the phase)
+elite-multiband|@3s|starts at zero settings: untouched until the control moves at 3 s, then it glides in
+elite-multiband|bypass-at-3s|starts at zero settings: untouched
+elite-de-ess|range=0.000|RANGE at 0 with nothing else moved is zero settings: the sound now passes through untouched, bit for bit

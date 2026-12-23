@@ -45,6 +45,7 @@ EliteMultiband::EliteMultiband() : Plugin (info, multibandLayout())
     }
     pLowX = raw ("low_x"); pHighX = raw ("high_x"); pAttack = raw ("attack"); pRelease = raw ("release");
     pMix = raw ("mix"); pOutput = raw ("output");
+    zero.watch (paramSet);
 }
 
 void EliteMultiband::prepareDsp (double fs, int)
@@ -61,6 +62,7 @@ void EliteMultiband::prepareDsp (double fs, int)
     mix.setCurrentAndTargetValue (param (pMix) * 0.01f);
     output.setCurrentAndTargetValue (params::dbToGain (param (pOutput)));
     updateFilters();
+    zero.prepare (fs);
     resetDsp();
 }
 
@@ -69,6 +71,8 @@ void EliteMultiband::resetDsp() noexcept
     for (auto* set : { &sLp1, &sHp1, &sLp2, &sHp2, &sApLo, &sApHi })
         for (auto& ch : *set) for (auto& s : ch) s.reset();
     for (auto& b : bands) b.comp.reset();
+    for (auto& g : glide) g = {};
+    zero.restart();
 }
 
 void EliteMultiband::updateFilters() noexcept
@@ -106,6 +110,29 @@ void EliteMultiband::processDsp (float* left, float* right, int n) noexcept
     mix.setTargetValue (param (pMix) * 0.01f);
     output.setTargetValue (params::dbToGain (param (pOutput)));
 
+    bool clear = false;
+    const auto path = zero.begin (left, right, n, clear);
+    if (path == decltype (zero)::Path::untouched)
+    {
+        for (int r : { (int) lowGr, (int) midGr, (int) highGr }) setReadout (r, 0.0f);
+        for (auto& b : bands) b.g.setCurrentAndTargetValue (b.g.getTargetValue());
+        mix.setCurrentAndTargetValue (mix.getTargetValue());
+        output.setCurrentAndTargetValue (output.getTargetValue());
+        return;
+    }
+    if (clear)
+    {
+        for (auto* set : { &sLp1, &sHp1, &sLp2, &sHp2, &sApLo, &sApHi })
+            for (auto& ch : *set) for (auto& s : ch) s.reset();
+        for (auto& b : bands) b.comp.reset();
+        for (auto& g : glide) g = {};
+    }
+    const bool gliding = path == decltype (zero)::Path::gliding;
+    std::array<double, 2> splitAt {};
+    if (gliding)
+        splitAt = { std::tan (MathConstants<double>::pi * lastLowX / sampleRateHz),
+                    std::tan (MathConstants<double>::pi * jmin (0.49, lastHighX / sampleRateHz)) };
+
     std::array<float, 3> maxGr { 0.0f, 0.0f, 0.0f };
     for (int i = 0; i < n; ++i)
     {
@@ -121,6 +148,24 @@ void EliteMultiband::processDsp (float* left, float* right, int n) noexcept
             // so all three add back up flat (LR4 all-pass = LP + HP at that frequency)
             lo[ch] = run2 (sApLo[(size_t) ch], lp2, l) + run2 (sApHi[(size_t) ch], hp2, l);
         }
+        if (gliding)
+        {
+            zero.step (splitAt);
+            if (zero.splitsMustClear()) for (auto& g : glide) g = {};
+            const float own = zero.ownShare();
+            for (int ch = 0; ch < 2; ++ch)
+            {
+                auto& s = glide[(size_t) ch];
+                double l, rest, m, h, turnedLow, turnedHigh;
+                s.lower.process (in[ch], zero.g (0), l, rest);
+                s.upper.process (rest, zero.g (1), m, h);
+                s.lowTurn.process (l, zero.g (1), turnedLow, turnedHigh);
+                const float gLo = (float) (turnedLow + turnedHigh), gMi = (float) m, gHi = (float) h;
+                lo[ch] = gLo + own * (lo[ch] - gLo);
+                mi[ch] = gMi + own * (mi[ch] - gMi);
+                hi[ch] = gHi + own * (hi[ch] - gHi);
+            }
+        }
         float outL = 0.0f, outR = 0.0f;
         float* parts[3][2] { { &lo[0], &lo[1] }, { &mi[0], &mi[1] }, { &hi[0], &hi[1] } };
         for (int b = 0; b < 3; ++b)
@@ -128,7 +173,8 @@ void EliteMultiband::processDsp (float* left, float* right, int n) noexcept
             auto& band = bands[(size_t) b];
             const float grDb = band.comp.process (*parts[b][0], *parts[b][1]);
             maxGr[(size_t) b] = jmax (maxGr[(size_t) b], grDb);
-            const float g = dsp::dbToLin (-grDb) * band.g.getNextValue();
+            float g = dsp::dbToLin (-grDb) * band.g.getNextValue();
+            if (gliding) g = 1.0f + zero.ownShare() * (g - 1.0f);   // a band's gain waits until the band is where it belongs
             outL += *parts[b][0] * g;
             outR += *parts[b][1] * g;
         }
@@ -137,6 +183,12 @@ void EliteMultiband::processDsp (float* left, float* right, int n) noexcept
         const float dryL = lo[0] + mi[0] + hi[0], dryR = lo[1] + mi[1] + hi[1];
         left[i] = (dryL + m * (outL - dryL)) * o;
         right[i] = (dryR + m * (outR - dryR)) * o;
+        if (gliding)
+        {
+            const float w = zero.wetShare();
+            left[i] = in[0] + w * (left[i] - in[0]);
+            right[i] = in[1] + w * (right[i] - in[1]);
+        }
     }
     setReadout (lowGr, maxGr[0]);
     setReadout (midGr, maxGr[1]);
