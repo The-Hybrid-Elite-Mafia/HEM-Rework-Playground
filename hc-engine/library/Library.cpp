@@ -248,6 +248,7 @@ bool Library::replaceMeasured (const std::string& id, const AudioFacts& facts)
 {
     auto* e = find (id);
     if (e == nullptr) return false;
+    if (facts.seconds <= 0.0 && facts.bpm <= 0.0) return false;   // nothing in the file: keep all that is known
     const double before = e->facts.bpm;
     const bool found = facts.bpm > 0.0;
     if (found) e->bpmByHand = false;

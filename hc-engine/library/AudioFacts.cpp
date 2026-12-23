@@ -155,7 +155,10 @@ bool isDoubleTime (const Hits& h, double slow, double frameRate)
     const double rolls = jmax (jmax (averageAt (h.all, fit, 0.125), averageAt (h.all, fit, 0.375)),
                                jmax (averageAt (h.all, fit, 0.625), averageAt (h.all, fit, 0.875))) / on;
     if (slow < 82.0 && rolls >= (slow < 70.0 ? 0.2 : 0.06)) return true;   // below 70, 16th hats alone read up to 0.16
-    if (! boomBapZone) return snare >= 0.45 || (slow < 82.0 && (h.lowHeld >= 0.42 || jmax (kickHalf, kickQuarter) >= 0.38));
+    if (! boomBapZone) return snare >= 0.45 || (slow < 82.0 && (h.lowHeld >= 0.34 || jmax (kickHalf, kickQuarter) >= 0.38));
+    // drum and bass, punk: the snare falls on every slow beat, as strong on the even as on the odd ones. In boom bap kick and snare take turns.
+    const double even = averageAt (h.snare, fit, 0.0, 2), odd = averageAt (h.snare, fit, 1.0, 2);
+    if (snare >= 0.5 && jmin (even, odd) >= 0.82 * jmax (1.0e-9, jmax (even, odd))) return true;
     // here a kick half-way between the beats proves nothing, so it takes long 808s, hat rolls or kicks at the quarters
     return h.lowHeld >= 0.63 || rollShare (h.sharp, fit) >= 0.06 || (kickQuarter >= 0.45 && kickQuarter >= 1.5 * kickHalf)
         || (h.lowHeld >= 0.5 && kickQuarter >= 0.5 && kickQuarter >= kickHalf);
