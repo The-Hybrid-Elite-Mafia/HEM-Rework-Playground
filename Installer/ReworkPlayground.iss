@@ -22,7 +22,7 @@
 ;     Tools/build_sound_pack.py) into {app}\Sounds\HEM Sound Pack, replaced on every upgrade.
 
 #ifndef AppVersion
-  #define AppVersion "0.11.1"
+  #define AppVersion "0.11.2"
 #endif
 #ifndef BuildDir
   #define BuildDir "..\build-app\Release"
