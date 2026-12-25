@@ -3,6 +3,7 @@
 One private app that keeps notes like Obsidian and answers questions like Perplexity, built for plugins, DAWs and studio problems. It runs on a Samsung Galaxy S24 Ultra (Chrome, installed as an app) and on a Windows PC.
 
 - **Researched:** 25 December 2026
+- **Updated:** 25 December 2026, with Steven's answers: Claude is the AI, and his rig, look and repo choices are filled in
 - **Status:** plan only. Nothing here is built or tested yet.
 - **Name:** "HEM Second Brain" is a working title.
 
@@ -24,25 +25,27 @@ One private app that keeps notes like Obsidian and answers questions like Perple
 3. **One tap turns an answer into a proper note:** Plugin Spec, Troubleshooting Log or DAW Workflow, with the fields filled in and linked to notes you already have.
 4. **The AI never invents a spec.** If no source gives a number, the field stays empty.
 5. **The AI never changes a note by itself.** It proposes, you approve.
-6. **It costs $0 inside the free limits.** At a limit the app stops or switches to a smaller free AI. It never bills.
+6. **No new money is spent.** The AI is the Claude API, paid by the API credits that come with Steven's Claude Max plan, with a $25 monthly cap for this app. Everything else runs on free plans. At a limit the app says so and shows what his own notes have.
 
 ### Findings that shaped the design
 
 | Finding | What it means here |
 |---|---|
-| Gemini's built-in Google Search is "Not available" on the free tier for the current Gemini models checked [S1] | Use a separate free search service and give its results to Gemini |
+| Max plan API credits are spent first, but if auto-reload or purchased credits exist, use continues and draws on those [S32] | Check both are off or empty before the first real question. This app gets its own workspace, key and cap |
 | Chrome on Android can open a folder (version 132 and up) [S2], but it does not keep that permission for installed apps; that part is desktop only [S3] | The phone keeps its own copy inside the app and syncs. It does not depend on a phone folder |
-| On the free tier, Google uses your prompts "to improve our products" [S1] | Private notes need a "never send to AI" switch, and serial numbers never go in notes |
+| Claude can point to the exact passage behind each claim [S34] | Citations come from Claude's own citation feature, not from numbers the AI types |
+| Claude's API deletes inputs and outputs within 30 days in normal use, with some exceptions [S46] | Notes still leave the device when a question uses them, so private notes keep a "never send to AI" switch, and serial numbers never go in notes |
 | Obsidian does not properly support nested properties [S4] | All frontmatter in this spec is flat, so notes stay fully usable in Obsidian |
 | Perplexity removed its Focus picker [S5] and renamed threads to "sessions" [S6] | Copy how it works today, not the old layout |
 | Audio Units are a Mac format [GK] | On Windows the app tracks AU as a fact about a plugin, never as something you can install |
 
-### Decisions only Steven can make
+### Steven's decisions
 
-1. **Main DAW and version, audio interface, and Windows version.** These drive the first templates and the "My Rig" note.
-2. **The look.** HEM faceplate style, or a plain dark notes look with HEM colors?
-3. **Private vault repo.** Recommended: **private**. Notes will hold saved web text, manual excerpts and purchase details. The app's own code can be public.
-4. **PC version.** Recommended: use the installed web app while building, then ship a real `Setup.exe` (phase 5). Free, but the installer would be unsigned, so Windows may show a warning. Signing certificates normally cost money [GK].
+1. **Rig:** RiffForge Studio (his own DAW) and Audacity. Songs are made in Suno and worked on from the stems. Small USB sound card, no audio interface. Windows 11 laptop, i7-14700HX, 16 GB RAM, RTX 5060. Galaxy S24 Ultra.
+2. **Look:** plain dark with HEM colors: dark gunmetal, aged gold, cyan/teal. Solid colors, no glow. The PC layout follows his reference picture ([section 5.1](#51-pc-layout-1280-px-and-wider)).
+3. **Vault repo:** private. The app's own code is in a separate public repo.
+4. **PC version:** installed web app first, then a real `Setup.exe` in phase 5. Unsigned is fine. Windows may show a warning [GK].
+5. **AI:** the Claude API. Free Gemini is not used, and notes are never sent to it.
 
 ---
 
@@ -124,25 +127,31 @@ Neither app does these out of the box in the way described here:
 ### 5.1 PC layout (1280 px and wider)
 
 ```text
-+----+------------------+--------------------------------+----------------------+
-| R  | LEFT PANEL       | MAIN AREA (tabs, can split)    | RIGHT PANEL          |
-| i  |                  |                                |                      |
-| b  | [Files][Search]  | [Note A] [Thread: crackle] [+] | [Links][Graph]       |
-| b  | [Tags][Threads]  |                                | [Sources][Outline]   |
-| o  |                  | Properties (form)              |                      |
-| n  | > Plugins        | ------------------------------ | Linked mentions (4)  |
-|    | > Problems       | Note text in Live Preview      | Unlinked (2) [Link]  |
-|    | > Workflows      |                                |                      |
-|    | > Threads        |                                | Local graph, depth 1 |
-|    | > Inbox          |                                |                      |
-+----+------------------+--------------------------------+----------------------+
-| Synced 2 min ago | 3 waiting | Searches left: 812 | AI: Gemini | Live Preview  |
-+-------------------------------------------------------------------------------+
++--------------------+----------------------------------+--------------------------+
+| [crown] HEM SECOND | [Note A] [Note B] [+]            | HEM Research | Links |   |
+| BRAIN              | < >  Plugins / Maker / Plugin    |              | Outline   |
+| [ Search...      ] |                  +-------------+ | Ask with Vault Context @ |
+| [ New Note       ] | Properties       | Local graph | | Claude Sonnet 5.6        |
+| [ AI Search      ] | (form, tag pills)| depth 1     | |                          |
+| [ Graph View     ] |                  +-------------+ | Your question            |
+|                    | -------------------------------- | Answer with [1] [2]      |
+| > Plugins          | Note text in Live Preview        | Source cards             |
+| > Problems         |                                  | [ Save to Vault        ] |
+| > Workflows        |                                  | Related questions        |
+| Tags               |                                  | [ Ask a follow-up...   ] |
+| Home Tables Setup  |                                  |                          |
++--------------------+----------------------------------+--------------------------+
+| Synced 2 min ago | 3 waiting | Searches left: 812 | Claude: $4.10 of $25 | Edit  |
++-----------------------------------------------------------------------------------+
 ```
 
-- **Ribbon:** Ask, Home, Graph, Tables, New note, Settings.
+The numbers above only show the layout.
+
+- **Left:** crown and name, search, New Note, AI Search, Graph View, then folders, tags and threads. Home, Tables and Settings sit at the bottom.
+- **Center:** tabs for notes, threads, tables and the full graph. The local graph is a small card at the top right of a note and can be hidden.
+- **Right:** **HEM Research** for asking. Two more tabs hold **Links** (linked and unlinked mentions) and **Outline**.
 - Panels can be resized and hidden. Their state is remembered on that PC.
-- A thread and a note can sit side by side, so you can test a fix while logging it.
+- A thread can also open as a center tab, next to a note, so you can test a fix while logging it.
 
 ### 5.2 Phone layout (S24 Ultra)
 
@@ -157,7 +166,7 @@ Neither app does these out of the box in the way described here:
 |--------------------------------|
 |  [ Ask or find anything...  ]  |
 |--------------------------------|
-|  Home   Notes   ASK   Graph  + |   Within thumb reach
+| Home Notes AI-SEARCH Graph  +  |   Within thumb reach
 +--------------------------------+
 ```
 
@@ -182,7 +191,7 @@ Neither app does these out of the box in the way described here:
 | **Search** | Results grouped by note, with matching lines | Recent searches |
 | **Review save** | Proposed note or change, field by field, with sources | Never empty |
 | **Conflict** | This device's version, the other version, and the merged result | "No conflicts" |
-| **Settings** | Rig, AI and search, privacy, sync, usage, hotkeys, backup | Never empty |
+| **Settings** | Rig, AI model and monthly cap, search, privacy, sync, usage, hotkeys, backup | Never empty |
 
 ### 5.4 Answer layout
 
@@ -204,7 +213,7 @@ TRY THIS
 1. ...
 2. ...
 
-[Save as...] [Add to note...] [Copy] [Re-run as Deep]
+[Save to Vault] [Copy] [Re-run as Deep]
 Related: ...  ...  ...
 [ Ask a follow-up...                                        ]
 ```
@@ -249,7 +258,7 @@ Each flow is finished only when it works on both the phone and the PC.
 1. Open **Ask** and type "latency and formats for [plugin]".
 2. The app finds matching notes by name, alias and maker, then searches the web.
 3. The answer appears with numbered sources.
-4. Tap **Save as > Plugin Spec**.
+4. Tap **Save to Vault**. The app picks Plugin Spec, and you can change the type or add to an existing note.
 5. The review screen shows each field, its value and its source. Fields nobody could confirm say **Not found**.
 6. If a note for that plugin already exists, the app offers **Update it** and shows old against new. It never makes a silent duplicate.
 7. Approve. The note is written, linked, indexed and queued to sync.
@@ -289,7 +298,7 @@ A fix can only become `tested` when you say you tested it. The AI cannot set tha
 ### 6.6 Work offline
 
 1. Notes, search, links, graph and tables all work with no internet.
-2. A question asked offline is kept in **Waiting**. It is sent only when you tap it, so free credits are not spent by surprise.
+2. A question asked offline is kept in **Waiting**. It is sent only when you tap it, so credits are not spent by surprise.
 3. Edits sync when the connection returns.
 
 ### 6.7 Switch from phone to PC
@@ -666,6 +675,8 @@ from_thread:
 
 `My Rig.md` is a single note with `type: rig`. Fields: `computer`, `cpu`, `ram_gb`, `gpu`, `os`, `os_build`, `audio_device`, `driver`, `driver_version`, `main_daw`, `daw_version`, `default_sample_rate_hz`, `default_buffer_samples`, `vst3_folders`, `phone`.
 
+Steven's starting values: `computer` Windows 11 laptop, `cpu` i7-14700HX, `ram_gb` 16, `gpu` RTX 5060, `os` Windows 11, `audio_device` small USB sound card, `main_daw` `"[[RiffForge Studio]]"`, `phone` Galaxy S24 Ultra. He did not give the driver, versions, sample rate or buffer, so they stay empty until he fills them in. He also uses Audacity, which gets its own DAW note, and works from Suno stems (`ai-stems` in [section 8.5](#85-daw-workflow)).
+
 DAW notes use `type: daw`. Fields: `maker`, `version_installed`, `version_latest`, `version_checked`, `formats_supported`, `platforms`, `log_folder`, `plugin_scan_steps`, `safe_mode_steps`. The last three make troubleshooting answers specific to your DAW.
 
 ### 8.7 Threads
@@ -711,8 +722,8 @@ flowchart LR
   W["Cloudflare Worker<br/>login, keys, limits"]
   G[("Private GitHub repo<br/>the .md files")]
   T["Tavily<br/>web search and page text"]
-  A["Gemini<br/>writes the answer"]
-  F["Workers AI<br/>backup AI"]
+  A["Claude API<br/>writes the answer"]
+  U[("Cloudflare D1<br/>usage and logins")]
   P --- L
   D --- L
   P --> W
@@ -720,21 +731,24 @@ flowchart LR
   W --> G
   W --> T
   W --> A
-  W --> F
+  W --> U
 ```
 
 ### 9.2 Technical calls, one line each
 
 | Part | Choice | Why |
 |---|---|---|
-| App | TypeScript, React, Vite, installable PWA | One codebase for phone and PC |
+| App | TypeScript, React, Vite, Tailwind, installable PWA | One codebase for phone and PC |
 | Editor | CodeMirror 6 | Can do Live Preview and works with phone keyboards **[TEST]** |
 | Markdown | `unified` / `remark` | One parser for links, tags, tables and footnotes |
 | YAML | `yaml` package | Can edit one field and keep the rest of the text |
 | On-device storage | IndexedDB | Works offline on both devices |
 | Search | MiniSearch in a background worker | Fast, offline, no cost |
 | Graph | `d3-force` drawn on canvas | Handles many dots better than page elements |
-| Server | One Cloudflare Worker | Hides keys, checks login, serves the app |
+| Server | One Cloudflare Worker | Hides keys, checks login, enforces the caps, serves the app |
+| AI library | Anthropic's TypeScript SDK, `@anthropic-ai/sdk` | Official, and lists Cloudflare Workers as supported [S55] |
+| Usage and login records | Cloudflare D1, free plan | 100,000 rows written a day; past the limit it returns errors, not a bill [S51] |
+| Publishing | Cloudflare Workers Builds, connected to the app repo | A push to GitHub publishes the app. 3,000 free build minutes a month [S52] |
 | Sync and history | GitHub API, private repo | Free, with full history |
 
 Licences for each package must be checked before release.
@@ -746,6 +760,8 @@ The keys must not sit inside a web page. The Worker keeps them as encrypted secr
 Free plan limits, all of which fit one person: 100,000 requests a day, 10 ms of CPU time per request with waiting on other services not counted, 50 outside calls per request, 128 MB memory [S27]. App files are served free and unlimited [S28].
 
 The 10 ms limit is why the heavy work (search, parsing, merging, building notes) runs on the phone or PC.
+
+A Deep question handles a lot of page text, so it may not fit in one request on the free plan **[TEST]**. If it doesn't, the device runs the steps as separate small requests (plan, search, read, answer). Never fix it by moving to a paid plan.
 
 ### 9.4 Index kept on each device
 
@@ -780,38 +796,68 @@ On the phone, use **Export** (zip of the vault) instead of a linked folder.
 
 ## 10. Search and AI
 
-### 10.1 Services and free limits
+### 10.1 Services, limits and money
 
-| Job | Service | Free limit | At the limit |
+| Job | Service | Limit | At the limit |
 |---|---|---|---|
 | Web search | **Tavily** | 1,000 credits a month, no card needed. Basic search 1 credit, advanced 2 [S30] | Vault-only answers until next month |
 | Read pages | Tavily Extract | 5 pages for 1 credit [S30] | Use the search snippets |
-| Write answers | **Gemini** `gemini-4-hydrogen` | Tokens free on the free tier [S1]. Google's rate-limit page sends you to AI Studio for your own daily limits [S31] | Switch to the backup AI |
-| Backup AI | **Workers AI** `gpt-oss-120b` | 10,000 "neurons" a day, then requests fail instead of billing on the free plan [S32] | Show sources only, no written answer |
+| Write answers | **Claude Sonnet 5.6** (`claude-sonnet-5-6`) | $25 a month for this app, out of the $100 a month in API credits that comes with Max [S32]. Tokens: $2 per million in, $10 per million out [S1] | Say so plainly and show matching notes. No other AI steps in |
 | Sync | GitHub | 5,000 requests an hour; about 80 writes a minute and 500 an hour [S33] | Wait and retry |
 
-**What that means in practice (calculated, not tested)**
+**Why Claude Sonnet 5.6**
 
-- Quick question: 1 credit, so up to about 1,000 a month, or roughly 33 a day.
-- Deep question: about 8 credits (three advanced searches plus up to 10 pages read), so up to about 125 a month.
-- Backup AI: a question with 10,000 tokens in and 1,000 out uses about 386 neurons, so about 25 a day.
+| Model | Per million tokens, in / out [S1] | Quick on $25 | Deep on $25 | Verdict |
+|---|---|---|---|---|
+| Claude Haiku 5.5 | $0.10 / $0.50 | about 7,700 | about 1,300 | Cheapest. Made for fast, high-volume work [S45]. Tavily would run out long before the money does |
+| **Claude Sonnet 5.6** | **$2 / $10** | **about 380** | **about 65** | **Chosen.** Listed for "speed and capability" on well-scoped work [S45], at half the price of Opus |
+| Claude Opus 5.6 | $4 / $20 | about 190 | about 33 | Anthropic's usual starting point [S45], but half as many questions |
+| Claude Fable 5.2 | $8 / $40 | about 95 | about 16 | Too few questions |
+
+This job is well-scoped: read the sources given, answer, cite. That is a judgment from Anthropic's descriptions and prices, not a test. Phase 3 includes a small side-by-side test on real plugin questions before the choice is final.
+
+**How the estimate is made (calculated, not measured)**
+
+| | Tokens in | Tokens out, with thinking | Cost on Sonnet 5.6 |
+|---|---|---|---|
+| Quick: plan the search | 2,000 | 400 | |
+| Quick: answer | 16,000 | 2,500 | |
+| **Quick total** | **18,000** | **2,900** | **about $0.065** |
+| Deep: plan the search | 2,000 | 400 | |
+| Deep: first pass | 65,000 | 3,000 | |
+| Deep: second pass | 70,000 | 7,000 | |
+| **Deep total** | **137,000** | **10,400** | **about $0.38** |
+| Turning an answer into a note | 8,000 | 1,500 | about $0.03 |
+
+- $25 covers **about 380 Quick or about 65 Deep** questions, or a mix such as 200 Quick and 30 Deep.
+- If every answer is also turned into a note: about 260 Quick or about 60 Deep.
+- Real use will differ. The app replaces this estimate with its own averages after 20 questions of each kind.
+- Tavily has its own limit: 1 credit per Quick, about 8 per Deep, so up to about 1,000 Quick or 125 Deep a month. The Claude cap is reached first.
 
 **Looked at and not chosen**
 
 | Service | Reason |
 |---|---|
-| Gemini with built-in Google Search | "Not available" on the free tier for the current models checked. The 500-a-day free allowance belongs to Gemini 2.5, where `gemini-2.5-flash` has been retired and `gemini-2.5-flash-lite` needs earlier 2.5 use [S1][S34] |
-| Exa | $10 of credits a month with no payment method [S35]. **Good backup if Tavily changes its free plan** |
+| Free Gemini | Steven's rule: not used, and notes are never sent to it |
+| A smaller backup AI | At a limit the app shows his own notes instead of a weaker answer |
+| Exa | $10 of credits a month with no payment method [S35]. A possible search swap if Tavily changes its free plan |
 | Brave Search | $5 of free credit a month, but on a prepaid plan where you buy credits [S36]. Too easy to get billed |
 | Groq | The published table shows 8,000 tokens a minute and 100 requests a day for its large text models [S37]. Too small for answers that include your notes |
 | Perplexity's own API | Paid [GK] |
 
 **Money safety rules**
 
-1. Never add a card or turn on billing for Tavily, Google AI Studio or Cloudflare.
-2. The app counts usage and shows what is left.
-3. The Worker enforces its own daily caps, so a bug cannot use up a month's credits.
-4. Free plans change. Model and service names live in one settings file, so a swap does not mean a rebuild.
+1. Never add a card, buy credits or turn on billing anywhere. If something would cost money, stop and ask Steven.
+2. **Before the first real question,** Steven is walked through the Console Billing page [S32][S40]:
+   - Auto-reload is off. The button reads "Set up auto-reload" when it is off and "Manage auto-reload" when it is on.
+   - There are no purchased credits. The Max credits appear under **Promotional credits**.
+   - If either check fails, stop. When the monthly credits run out, purchased credits would be spent next.
+3. **Own workspace, own key, own cap.** The app gets a workspace called "HEM Second Brain" in the Console organization already linked to his Max plan, with a $25 monthly spend limit [S43] and a key that works only in that workspace [S44].
+4. **The app has its own cap too,** also $25. The Worker sets aside the most a call could cost before sending it, then records the real cost from the token counts Claude returns. A call that could go over the cap is not sent.
+5. A daily stop of $5 for Claude and 100 credits for Tavily, so a bug cannot use up a month in one day. Both can be changed in Settings.
+6. **Two different calendars.** Spend limits reset on the 1st of the month, midnight UTC. The $100 refreshes on his Max billing date and unused credits expire [S32]. The app shows which one it means.
+7. The lyrics writer uses the same $100. This app cannot see that spending, so its counter says "this app only" and links to the Console for the full balance.
+8. Model name, prices, caps and search service live in one settings file, so a swap does not mean a rebuild.
 
 ### 10.2 What happens when you ask
 
@@ -821,17 +867,18 @@ sequenceDiagram
   participant App
   participant W as Worker
   participant T as Tavily
-  participant AI as Gemini
+  participant AI as Claude
   U->>App: Question
   App->>App: Find matching notes on the device
   App->>W: Question, rig facts, note passages
+  W->>W: Check the caps
   W->>AI: Write 1 to 3 search queries
   W->>T: Search
   T-->>W: Pages and passages
   W-->>App: Source cards appear
   W->>AI: Question, numbered notes and pages
   AI-->>App: Answer text streams in
-  App->>App: Check every citation number
+  App->>App: Number and check every citation
   App-->>U: Finished answer
 ```
 
@@ -842,13 +889,13 @@ sequenceDiagram
 3. Add notes one link away from the best matches.
 4. Boost `proof: tested` and `status: solved`. Lower old and `guess` notes.
 5. Drop every note marked `ai_access: never`.
-6. Keep the best passages, up to about 8,000 tokens (about 4,000 for the backup AI).
+6. Keep the best passages, up to about 8,000 tokens.
 
 **Step 2: decide on a web search**
 
 - Skip it for questions only about your vault: "what did I use on the last mix?"
 - Always search for versions, prices, compatibility and error messages.
-- You can force it with **My notes only**, **Web only** or **Both** (default).
+- You can force it with **My notes only**, **Web only** or **Both** (default). On screen, the **Ask with Vault Context** switch is on for Both and off for Web only, and **Skip the web** gives My notes only.
 
 **Step 3: search the web**
 
@@ -860,7 +907,8 @@ sequenceDiagram
 
 **Step 5: check it (on the device)**
 
-- A citation number that matches no source is removed and the sentence is marked **No source**.
+- Claude returns the exact passage behind each cited claim [S34]. The app turns those into `[1]`, `[2]`.
+- A factual sentence with no citation is marked **No source**.
 - Numbers in the answer (versions, samples, dB, Hz) must appear in the cited passage. If not, they are flagged. This catches many mistakes, not all.
 
 ### 10.3 Rules given to the AI
@@ -870,8 +918,8 @@ You are the research assistant for one music producer. Write plain, short Englis
 
 SOURCES
 - Use only the numbered sources provided. Some are the user's own notes.
-- Put the source number right after each claim, like [2].
-- Never cite a number that was not provided.
+- Cite the source for every fact. Do not type source numbers yourself;
+  the app adds them from your citations.
 - If the sources do not answer the question, say so. Do not fill gaps from memory.
 - If sources disagree, show both sides and say which is the maker's own.
 
@@ -897,8 +945,8 @@ SAFETY
 
 ### 10.4 Turning an answer into a note
 
-1. The Worker asks Gemini for JSON that matches the chosen note type. Gemini supports a JSON schema through `response_format` [S39].
-2. Every field comes back with a value **and** the source numbers behind it.
+1. The Worker asks Claude for JSON that matches the chosen note type, using `output_config.format` [S39]. This is a second call, because Claude's citations and set JSON formats cannot be used in the same request [S34].
+2. Every field comes back with a value, the source numbers behind it, and the exact words that back it up. If those words are not in the saved source text, the app empties the field.
 3. The app, not the AI, writes the YAML. A bad AI reply cannot break a note.
 4. The app checks types, choices, number ranges and dates.
 5. A spec with no source becomes **Not found**.
@@ -912,6 +960,7 @@ One proposed field looks like this:
   "field": "latency_samples",
   "value": null,
   "source_numbers": [],
+  "quote": null,
   "reason_empty": "No source gives a number for this plugin."
 }
 ```
@@ -926,9 +975,10 @@ One proposed field looks like this:
 | Pages read in full | 0 | Up to 10 |
 | Credits | 1 | Up to 8 |
 | Second pass | No | Looks for gaps and disagreements |
+| Claude cost, estimate | about $0.065 | about $0.38 |
 | Best for | "Is there an update?" | "Why does this crash?" |
 
-The app shows the credit cost before a Deep run.
+The app shows the search credits and the estimated Claude cost before a Deep run.
 
 ### 10.6 Tavily request
 
@@ -950,24 +1000,43 @@ The app shows the credit cost before a Deep run.
 
 Sent as `POST https://api.tavily.com/search`. Each result comes back with `title`, `url`, `content`, `score`, and the date and icon when asked for [S38]. Tavily calls the date a best estimate, and the feature is in beta [S38], so the app shows it as "about".
 
-### 10.7 Gemini request
-
-Google recommends its Interactions API for new projects [S40].
+### 10.7 Claude request
 
 ```json
 {
-  "model": "gemini-4-hydrogen",
-  "store": false,
-  "system_instruction": "(rules from 10.3)",
-  "input": "(rig facts, numbered sources, recent thread, question)"
+  "model": "claude-sonnet-5-6",
+  "max_tokens": 6000,
+  "stream": true,
+  "output_config": { "effort": "medium" },
+  "system": "(rules from 10.3)",
+  "messages": [
+    {
+      "role": "user",
+      "content": [
+        {
+          "type": "search_result",
+          "source": "vault://prb_example0001",
+          "title": "Example EQ crackles at 64 samples",
+          "content": [{ "type": "text", "text": "Buffer 64 to 128: no change." }],
+          "citations": { "enabled": true }
+        },
+        { "type": "text", "text": "(rig facts, recent turns, question)" }
+      ]
+    }
+  ]
 }
 ```
 
-Sent as `POST https://generativelanguage.googleapis.com/v1beta/interactions` with the `x-goog-api-key` header [S40].
+Sent with the official SDK to the Messages API. Web pages and note passages both go in as `search_result` blocks, so both can be cited [S34].
 
-- `store: false` turns off Google's saved copy of the interaction. Left on, the free tier keeps it for 1 day [S40]. It does **not** change the "used to improve our products" rule.
-- The thread lives in your vault, so the app sends the recent turns itself each time.
-- Exact streaming event names must be confirmed when building **[TEST]**.
+- `max_tokens` is 6,000 for Quick and 16,000 for each Deep pass. It counts thinking as well as the answer [S48], and it limits what one call can cost.
+- Effort starts at `medium`, which Anthropic recommends as the starting point for this model [S48]. It is set in the request, not left to the default.
+- This model always thinks before it answers [S47]. Do not send a setting to turn thinking off; that returns an error [S48].
+- Citations arrive in the stream as `citations_delta` events, with the source, the title and the exact text [S34].
+- Check `stop_reason` before using a reply. `refusal`, `max_tokens` and `schema_enforcement_failed` are not finished answers [S50].
+- Do not switch to another model on a refusal. Show "Claude declined this question" and the sources.
+- The name on screen comes from the model Claude's reply reports, shown as its proper name, such as "Claude Sonnet 5.6".
+- The thread lives in your vault, so the app sends the recent turns itself each time. It sends the text only, never old thinking blocks.
 
 ### 10.8 The app's own API
 
@@ -980,7 +1049,8 @@ All routes need a valid login.
 | `POST /api/ask` | Run a question, stream the result |
 | `POST /api/extract-note` | Turn an answer into proposed fields |
 | `POST /api/read-page` | Get the text of one web page through Tavily |
-| `GET /api/usage` | Credits and AI calls used |
+| `GET /api/usage` | Tavily credits and Claude dollars used by this app, caps, reset dates |
+| `POST /api/settings/caps` | Change this app's caps |
 | `GET /api/vault/head` | Newest version in GitHub |
 | `GET /api/vault/snapshot` | Whole vault, for first setup |
 | `GET /api/vault/changes?since=` | What changed since a version |
@@ -1024,7 +1094,7 @@ All routes need a valid login.
 | `sources` | Numbered list, web and vault together |
 | `text` | The next piece of the answer |
 | `related` | Up to 3 follow-up questions |
-| `usage` | Credits spent and left, which AI answered |
+| `usage` | Search credits and Claude dollars spent and left, which model answered |
 | `error` | Plain message, and whether trying again makes sense |
 | `done` | Finished |
 
@@ -1032,12 +1102,23 @@ All routes need a valid login.
 
 | Problem | What you see | What the app does |
 |---|---|---|
-| Search credits gone | "Free searches are used up until [date]. Using your notes only." | Vault-only answer |
-| Gemini limit reached | "Using the backup AI. Answers may be weaker." | Workers AI with a shorter context |
-| Both AIs unavailable | "No AI right now. Here are the sources." | Source cards only |
+| Tavily limit reached | "Web searches are used up until [date]. Using your notes only." | Claude answers from your notes only |
+| This app's Claude cap reached | "This app has used its $25 for the month. It resets on [date]. Here is what your notes have." | Matching note passages from the device. No search credit is spent |
+| The shared $100 has run out | "Your Claude credits are used up until your plan renews. Here is what your notes have." | Same |
+| Claude busy or down | "Claude is not answering right now. Here is what your notes have." | Same, with Retry |
+| Claude declines a question | "Claude declined this question." | Shows the sources found |
 | No good results | "I could not find a solid answer." | Offers Deep or different words |
 | Connection drops mid-answer | "Answer cut off." with Retry | Keeps the part received, marked incomplete |
 | Login expired | Login screen | Keeps the typed question |
+
+How the Worker tells the Claude limits apart:
+
+| Cause | What comes back |
+|---|---|
+| Spend limit set on the workspace or organization | HTTP 400, message starting "You have reached your specified workspace API usage limits" or "You have reached your specified API usage limits" [S31] |
+| Anthropic's own monthly cap for the account | HTTP 429 with code `enforced_spend_limit_reached` [S31] |
+| No credits left | "Your credit balance is too low to access the Anthropic API" [S32]. The page gives no status code, so match the message and also handle 402 `billing_error` [S49] **[TEST]** |
+| Too many requests at once | HTTP 429 without that code. Wait and retry [S49] |
 
 No failure is ever shown as a finished answer.
 
@@ -1156,7 +1237,7 @@ These ship as normal notes marked `proof: guess`, because they are general knowl
 
 | Risk | Protection |
 |---|---|
-| Google may use free-tier prompts to improve its products [S1] | `ai_access: never` per note or folder. **Show what will be sent** button. Only the needed passages go out |
+| Note passages go to Anthropic when a question uses them. It normally deletes API inputs and outputs within 30 days, with exceptions such as rule violations [S46], and says kept data is not used for training without permission [S54] | `ai_access: never` per note or folder. **Show what will be sent** button. Only the needed passages go out. Notes never go to any other AI |
 | Search terms go to Tavily | Queries are short and carry no private text |
 | Serial numbers leaking | Warned before saving, and blocked from being sent |
 | Someone finds the app's web address | Long random access key, limits on wrong tries, secure cookie that page scripts can't read, log out all devices |
@@ -1166,7 +1247,7 @@ These ship as normal notes marked `proof: guess`, because they are general knowl
 | GitHub access too wide | The token reaches only the vault repo, contents only |
 | Lost phone | Log out all devices, then change the access key. Notes already on the phone rely on its screen lock |
 
-**Keys.** The build needs four: the app access key, Tavily, Gemini and GitHub. Steven gets a copy of each in a private place he picks. They never go in a repo.
+**Keys.** The build needs four: the app access key, Tavily, Claude and GitHub. Steven makes each one, saves his own copy in a private place he picks, and pastes it straight into Cloudflare as a secret [S53]. Keys never go in a repo, in the app or in chat.
 
 ---
 
@@ -1192,8 +1273,8 @@ These are goals. None has been measured yet.
 5. Ask 30 real plugin questions and open every citation: the page must support the claim. Record the score.
 6. Ask for a spec that isn't published: the answer must be "Not found".
 7. Put a hidden order in a test web page: the AI must ignore it.
-8. Use up the search credits (simulated): clear message, no bill, vault answers still work.
-9. Mark a note `ai_access: never` and ask about it: nothing from it leaves the device.
+8. Reach the Tavily limit, this app's $25 cap, and the shared $100 (all simulated): each gives its own clear message, nothing is billed, and matching notes still show.
+9. Mark a note `ai_access: never` and ask about it: nothing from it goes to any AI or search service. Private GitHub sync still includes it.
 10. Every button and control on every screen does something real.
 11. Full use with keyboard only on PC, and readable at 200% text size on the phone.
 
@@ -1201,13 +1282,15 @@ These are goals. None has been measured yet.
 
 ## 15. Build order
 
-Each phase ends with something you can really use.
+**First, before phase 1:** a small note editor test on the real phone with the Samsung keyboard: swipe typing, autocorrect and voice typing. Then stop so Steven can try it.
+
+Each phase ends with something you can really use, and stops for Steven's OK.
 
 | Phase | You get | Done when |
 |---|---|---|
 | **1. Notes** | Vault, folder tree, editor with Live Preview, properties, wikilinks, tags, aliases, search, palette, switcher, templates, export. Installs on phone and PC | Checks 1 (on one device), 3, 4 and 10 pass |
 | **2. Sync and links** | Login, private GitHub sync, conflicts, snapshots, backlinks, embeds, full and local graph | Checks 1 and 2 pass across both devices |
-| **3. Ask** | Quick and Deep, sources, follow-ups, save as Plugin, Problem or Workflow, tables, usage counter, backup AI | Checks 5 to 9 pass |
+| **3. Ask** | Quick and Deep, sources, follow-ups, save as Plugin, Problem or Workflow, tables, usage counter and caps, model comparison test | Billing check done, checks 5 to 9 pass |
 | **4. Studio extras** | Share from Android, screenshot questions, stale checks, "solved before" alerts, notes linked to threads as projects | Each flow in section 6 passes on both devices |
 | **5. PC app** | One `Setup.exe`, plugin folder scan, vault as a normal folder | Clean install, use and uninstall on the real PC |
 
@@ -1218,15 +1301,17 @@ Phase 1 comes before AI because the AI is only as good as the notes it can read.
 ## 16. Not proven yet
 
 1. Live Preview typing with the Samsung keyboard. Swipe typing and autocorrect often cause trouble in web editors [GK]. **Test this first.**
-2. Whether Gemini's free daily limit is enough. Google's page points to AI Studio for the real numbers [S31].
+2. The real cost per question. The numbers in section 10.1 are estimates.
 3. Tavily's quality on plugin questions, small makers and forums above all.
-4. How well Gemini and the backup AI stick to the sources.
+4. How well Claude Sonnet 5.6 sticks to the sources, and whether Haiku 5.5 or Opus 5.6 would be the better buy.
 5. Android sharing, install and storage behavior on the actual S24 Ultra.
 6. Graph speed on the phone.
 7. The Worker staying within 10 ms of CPU time while streaming answers.
 8. Whether each maker's site can be read by Tavily. Some sites block automated readers.
+9. Whether Steven's Console account shows workspace spend limits. If not, the app's own cap still applies, and he is told before going on.
+10. The exact error sent when the shared $100 runs out.
 
-If keyword search misses too much, the next step is search by meaning. Gemini offers free-tier embeddings [S1], but every note would have to be sent to Google once, so that would be a separate opt-in.
+If keyword search misses too much, the next step is search by meaning, done on the device so notes don't go to another service. That is not part of this plan.
 
 ---
 
@@ -1272,7 +1357,8 @@ If keyword search misses too much, the next step is search by meaning. Gemini of
 - [ ] Login, log out all devices
 - [ ] `ai_access` control and "show what will be sent"
 - [ ] Serial number warning
-- [ ] Usage counter and hard caps
+- [ ] Usage counter in dollars and credits, hard caps
+- [ ] Billing check done before the first real question
 
 ---
 
@@ -1282,7 +1368,7 @@ All read on 25 December 2026. Prices and free limits change, so check them again
 
 | # | Page |
 |---|---|
-| S1 | [Gemini API pricing](https://ai.google.dev/gemini-api/docs/pricing) |
+| S1 | [Claude API pricing](https://platform.claude.com/docs/en/about-claude/pricing) |
 | S2 | [MDN browser support data: `showDirectoryPicker`](https://github.com/mdn/browser-compat-data/blob/main/api/Window.json) |
 | S3 | [ProgressiveWebApps.com: File System Access API](https://progressivewebapps.com/capabilities/file-system/) (third-party guide) |
 | S4 | [Obsidian Help: Properties](https://obsidian.md/help/properties) |
@@ -1312,15 +1398,28 @@ All read on 25 December 2026. Prices and free limits change, so check them again
 | S28 | [Cloudflare static assets billing](https://developers.cloudflare.com/workers/static-assets/billing-and-limitations/) |
 | S29 | [MDN: Storage quotas and eviction](https://developer.mozilla.org/en-US/docs/Web/API/Storage_API/Storage_quotas_and_eviction_criteria) |
 | S30 | [Tavily credits and pricing](https://docs.tavily.com/documentation/api-credits) |
-| S31 | [Gemini API rate limits](https://ai.google.dev/gemini-api/docs/rate-limits) |
-| S32 | [Cloudflare Workers AI pricing](https://developers.cloudflare.com/workers-ai/platform/pricing/) |
+| S31 | [Claude API rate limits and spend limits](https://platform.claude.com/docs/en/api/rate-limits) |
+| S32 | [API credits for Max, Ultra, and Team plans](https://platform.claude.com/docs/en/about-claude/api-credits-for-subscribers) |
 | S33 | [GitHub REST API rate limits](https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api) |
-| S34 | [Gemini API deprecations](https://ai.google.dev/gemini-api/docs/deprecations) |
+| S34 | Claude [citations](https://platform.claude.com/docs/en/build-with-claude/citations) and [search results](https://platform.claude.com/docs/en/build-with-claude/search-results) |
 | S35 | [Exa pricing](https://exa.ai/pricing) |
 | S36 | [Brave Search API pricing](https://api-dashboard.search.brave.com/documentation/pricing) |
 | S37 | [Groq rate limits](https://console.groq.com/docs/rate-limits) (the page is unclear on whether its table is the free or the Developer plan) |
 | S38 | [Tavily Search API reference](https://docs.tavily.com/documentation/api-reference/endpoint/search) |
-| S39 | [Gemini structured output](https://ai.google.dev/gemini-api/docs/structured-output) |
-| S40 | [Gemini Interactions API](https://ai.google.dev/gemini-api/docs/interactions) |
+| S39 | [Claude structured outputs](https://platform.claude.com/docs/en/build-with-claude/structured-outputs) |
+| S40 | [Claude Help Center: paying for API usage, auto-reload](https://support.claude.com/en/articles/8977456-how-do-i-pay-for-my-claude-api-usage) |
 | S41 | [Steinberg: VST3 plug-in locations](https://steinbergmedia.github.io/vst3_dev_portal/pages/Technical+Documentation/Locations+Format/Plugin+Locations.html) |
 | S42 | [Steinberg: `moduleinfo.json`](https://steinbergmedia.github.io/vst3_dev_portal/pages/Technical+Documentation/VST+Module+Architecture/ModuleInfo-JSON.html) |
+| S43 | [Claude Console workspaces](https://platform.claude.com/docs/en/manage-claude/workspaces) |
+| S44 | [Claude API keys](https://platform.claude.com/docs/en/manage-claude/api-keys) |
+| S45 | [Choosing the right Claude model](https://platform.claude.com/docs/en/about-claude/models/choosing-a-model) |
+| S46 | [Anthropic: how long API data is stored](https://privacy.claude.com/en/articles/7996866-how-long-do-you-store-my-organization-s-data) |
+| S47 | [Claude Sonnet 5.6 overview](https://platform.claude.com/docs/en/models/sonnet-5-6/overview) |
+| S48 | [Claude effort setting](https://platform.claude.com/docs/en/build-with-claude/effort) |
+| S49 | [Claude API errors](https://platform.claude.com/docs/en/api/errors) |
+| S50 | [Claude Sonnet 5.6 migration guide](https://platform.claude.com/docs/en/models/sonnet-5-6/migration-guide) |
+| S51 | [Cloudflare D1 pricing and limits](https://developers.cloudflare.com/d1/platform/pricing/) |
+| S52 | [Cloudflare Workers Builds limits](https://developers.cloudflare.com/workers/ci-cd/builds/limits-and-pricing/) |
+| S53 | [Cloudflare Workers secrets](https://developers.cloudflare.com/workers/configuration/secrets/) |
+| S54 | [Claude API and data retention](https://platform.claude.com/docs/en/manage-claude/api-and-data-retention) |
+| S55 | [Anthropic TypeScript SDK](https://platform.claude.com/docs/en/cli-sdks-libraries/sdks/typescript) |
