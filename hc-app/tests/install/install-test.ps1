@@ -57,7 +57,8 @@ function Open-And-Close($what, $target, $argList, $wantTitle, $shot) {
     while ((Get-Date) -lt $end) {
       Start-Sleep 1
       $p = Playground | Select-Object -First 1
-      if ($p) { $null = $p.Handle; $p.Refresh(); $title = $p.MainWindowTitle; if ($title -like $wantTitle) { break } }
+      if ($p) { $null = $p.Handle; $p.Refresh(); $title = $p.MainWindowTitle; if ($title -like $wantTitle) { break }
+        if ($title -eq 'Sound card') { Info "$what says there is no sound card (true here): closed that message"; $null = $p.CloseMainWindow() } }
     }
     Check "$what opens" ($null -ne $p -and $title -like $wantTitle) "(window: '$title')"
     if ($null -eq $p) { return }
