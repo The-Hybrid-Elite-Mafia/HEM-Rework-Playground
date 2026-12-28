@@ -13,12 +13,17 @@ on:
         description: "Publish the installer as a Release (yes / no)"
         required: false
         default: "yes"
+      test_run:
+        description: "Only run the install test, on the installer an earlier run made (run number)"
+        required: false
+        default: ""
 
 permissions:
   contents: write
 
 jobs:
   app:
+    if: ${{ inputs.test_run == '' }}
     runs-on: windows-2022
     timeout-minutes: 180
     steps:
@@ -133,6 +138,7 @@ jobs:
           Write-Host "::notice title=screenshots::$(($lines -join "`n").Replace('%','%25').Replace("`n",'%0A'))"
 
       - name: Keep the screenshots on the ci-screenshots branch (UI pictures only, made-up audio)
+        if: ${{ github.event.inputs.release != 'no' }}
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
@@ -225,6 +231,7 @@ jobs:
 
   asan:
     name: Engine tests under MSVC AddressSanitizer
+    if: ${{ inputs.test_run == '' }}
     runs-on: windows-2022
     timeout-minutes: 120
     steps:
@@ -256,3 +263,51 @@ jobs:
           $m = ((@("exit $rc") + @($sum | ForEach-Object { "$_" }) + @($err | ForEach-Object { "$_" })) -join "`n").Replace('%','%25').Replace("`n",'%0A')
           Write-Host "::notice title=asan::$m"
           exit $rc
+
+  install:
+    name: Install, open, update, uninstall on a fresh machine
+    needs: app
+    if: ${{ !cancelled() && (needs.app.result == 'success' || inputs.test_run != '') }}
+    runs-on: windows-2022
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - name: Check out the repository and The Hybrid Core
+        uses: actions/checkout@v5
+        with:
+          submodules: true
+
+      - name: Get the finished Setup.exe
+        uses: actions/download-artifact@v6
+        with:
+          name: ReworkPlayground-0.11-Windows-Installer
+          path: setup
+          run-id: ${{ inputs.test_run || github.run_id }}
+          github-token: ${{ github.token }}
+
+      - name: Install test
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GALLIUM_DRIVER: llvmpipe
+        run: |
+          python -I hc-app/tests/make_demo_stems.py demo-stems
+          New-Item -ItemType Directory -Force mesa | Out-Null
+          & external\HybridCore\tools\ci\fetch-mesa.ps1 -TargetDirs mesa
+          $setup = Get-ChildItem setup\*.exe | Select-Object -First 1
+          $ver = (Select-String -Path hc-app\CMakeLists.txt -Pattern 'VERSION (\d+\.\d+\.\d+)').Matches[0].Groups[1].Value
+          & hc-app\tests\install\install-test.ps1 -Setup $setup.FullName -Version $ver -Olds 0.11.2,0.11.1,0.10.0 -Mesa (Resolve-Path mesa).Path
+          $rc = $LASTEXITCODE
+          foreach ($part in ((Get-Content install-test\results.txt -Raw) -split '(?m)^(?=== )')) {
+            if ($part.Trim()) { Write-Host "::notice title=install test::$($part.Trim().Replace('%','%25').Replace("`r",'').Replace("`n",'%0A'))" }
+          }
+          exit $rc
+
+      - name: Keep the results, logs and pictures
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v6
+        with:
+          name: install-test
+          path: install-test

@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ELITE_COMP pluginId="elite-comp" presetName="My Vocal Glue">
+  <PARAM id="threshold" value="0" />
+  <PARAM id="ratio" value="4" />
+  <PARAM id="attack" value="10.0000038" />
+  <PARAM id="release" value="149.999985" />
+  <PARAM id="arc" value="1" />
+  <PARAM id="mode" value="0" />
+  <PARAM id="gain" value="-9.53674316e-07" />
+  <PARAM id="mix" value="100" />
+  <PARAM id="bypass" value="0" />
+</ELITE_COMP>
